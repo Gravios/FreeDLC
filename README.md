@@ -67,17 +67,19 @@ pip install torch torchvision                  # pick the build for your CUDA: h
 git clone https://github.com/Gravios/FreeDLC.git
 git clone https://github.com/Gravios/napari-freedlc.git
 pip install -e "./FreeDLC[gui]"
-pip install -e ./napari-freedlc                # after FreeDLC: replaces the PyPI napari-deeplabcut
+pip install -e ./napari-freedlc                # replaces the PyPI napari-deeplabcut
 fdlc --help
 ```
 
-Install napari-freedlc **after** FreeDLC. Both provide the `napari-deeplabcut`
-package; `[gui]` asks for `napari-deeplabcut>=0.3.1`, and a napari-freedlc
-checkout without a release tag reports a lower version, so re-installing
-`FreeDLC[gui]` later puts the PyPI release back. Re-run the last install line if
-that happens. `pip install -e "./FreeDLC[onnx]"` adds what `fdlc export` needs.
-`[all]` includes `[gui]`, so the same holds for it, and it may also move PySide6
-back below 6.10. To re-install FreeDLC itself after pulling changes, leave the
+napari-freedlc installs as the `napari-deeplabcut` package, version
+`0.3.2+freedlc`. That satisfies the `napari-deeplabcut>=0.3.1` that `[gui]` asks
+for, so re-installing `FreeDLC[gui]` keeps it; only an upgrade (`pip install -U`)
+would swap in the newer PyPI release, and re-running the last install line puts
+the fork back. (An older napari-freedlc checkout reports `0.1.devN` and is still replaced;
+pull it and re-run that line.)
+`pip install -e "./FreeDLC[onnx]"` adds what `fdlc export` needs. `[all]`
+includes `[gui]` and may also move PySide6 back below 6.10. To re-install FreeDLC
+itself after pulling changes, leave the
 extras out: `pip install -e ./FreeDLC`.
 
 ## The workspace pipeline
