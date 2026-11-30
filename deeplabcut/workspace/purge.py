@@ -4,16 +4,17 @@
 """Remove what a project no longer needs.
 
 :func:`plan_unlabeled_frames` finds a video's extracted frames that carry no label:
-not one marker placed on them in ``labels.parquet``, nor in the annotator's staged
-``CollectedData`` (labels napari saved that were not ingested yet, if napari did not
-close cleanly). :func:`purge_unlabeled_frames` removes them -- from both frame sets,
-``frames/original/`` and ``frames/processed/``, and from the annotator's staging:
+not one marker placed on them in ``labels.parquet``. :func:`purge_unlabeled_frames`
+removes them -- from both frame sets, ``frames/original/`` and ``frames/processed/`` --
+with:
 
-- the staging symlinks to them;
-- their rows in the staged ``CollectedData`` and in ``labels.parquet`` (rows with no
-  marker placed, which napari writes for every frame it showed);
-- the markers a model proposed for them (``machinelabels-iter0.h5``, see
-  ``extract --from-run``), unless ``keep_proposed`` keeps the frames that have any.
+- their rows in ``labels.parquet`` (rows with no marker placed, which napari writes
+  for every frame it showed);
+- the markers a model proposed for them (``proposals.parquet``, see ``extract
+  --from-run``), unless ``keep_proposed`` keeps the frames that have any.
+
+An annotator staging an earlier FreeDLC version left is taken in first
+(:func:`~.annotate.migrate_staging`), so labels saved there count.
 
 Labels are never touched: a frame with even one marker placed stays, with all its
 rows. A frame is removed by unlinking it, so a frame that is a link (a migrated
@@ -87,35 +88,28 @@ def _frame_names(project, video_id: str) -> set[str]:
 
 
 def labeled_frames(project, video_id: str) -> set[str]:
-    """Frames of ``video_id`` with a marker placed, ingested or only staged."""
-    import pandas as pd
+    """Frames of ``video_id`` with a marker placed."""
+    from .annotate import labeled_frame_names
 
-    from .annotate import labeled_images
-    from .annotations import collected_data_to_long_df, find_collected_data, read_collected_data
-
-    labeled: set[str] = set()
-    parquet = project.layout.labels_parquet(video_id)
-    if parquet.is_file():
-        labeled |= labeled_images(pd.read_parquet(parquet))
-    staged = find_collected_data(project.layout.staging_dataset_dir(video_id))
-    if staged is not None:
-        labeled |= labeled_images(collected_data_to_long_df(read_collected_data(staged)))
-    return labeled
+    return labeled_frame_names(project, video_id)
 
 
 def _proposed(project, video_id: str) -> set[str]:
-    """Frames of ``video_id`` with a marker proposed in the staged machine labels."""
-    from .annotate import MACHINE_LABELS, labeled_images
-    from .annotations import collected_data_to_long_df, read_collected_data
+    """Frames of ``video_id`` with a marker proposed (``proposals.parquet``)."""
+    from .annotate import labeled_images
+    from .annotations import read_proposals
 
-    path = project.layout.staging_dataset_dir(video_id) / MACHINE_LABELS
-    if not path.is_file():
-        return set()
-    return labeled_images(collected_data_to_long_df(read_collected_data(path)))
+    return labeled_images(read_proposals(project, video_id))
 
 
 def plan_unlabeled_frames(project, video_id: str, *, keep_proposed: bool = False) -> UnlabeledFrames:
-    """The extracted frames of ``video_id`` that :func:`purge_unlabeled_frames` would remove."""
+    """The extracted frames of ``video_id`` that :func:`purge_unlabeled_frames` would remove.
+
+    An old annotator staging is taken in first, so the labels saved there count.
+    """
+    from .annotate import migrate_staging
+
+    migrate_staging(project, video_id)
     names = _frame_names(project, video_id)
     labeled = labeled_frames(project, video_id) & names
     unlabeled = names - labeled
@@ -126,21 +120,6 @@ def plan_unlabeled_frames(project, video_id: str, *, keep_proposed: bool = False
                            kept_proposed=sorted(kept))
 
 
-def _drop_rows(path: Path, names: set[str]) -> int:
-    """Drop the rows of ``names`` from a staged CollectedData file; keep the old one as ``.bak``."""
-    import shutil
-
-    from .annotations import _image_name, read_collected_data, write_collected_data
-
-    wide = read_collected_data(path)
-    keep = [_image_name(k) not in names for k in wide.index]
-    dropped = len(keep) - sum(keep)
-    if dropped:
-        shutil.copy2(path, path.with_name(path.name + ".bak"))
-        write_collected_data(wide[keep], path.with_suffix(".h5"))
-    return dropped
-
-
 def purge_unlabeled_frames(project, plan: UnlabeledFrames) -> int:
     """Remove the frames of ``plan`` (see the module docstring); return how many files went.
 
@@ -148,10 +127,11 @@ def purge_unlabeled_frames(project, plan: UnlabeledFrames) -> int:
     """
     import pandas as pd
 
-    from .annotate import prune_machine_labels
-    from .annotations import find_collected_data, write_labels_parquet
+    from .annotate import migrate_staging
+    from .annotations import read_proposals, write_labels_parquet, write_proposals
 
     vid = plan.video_id
+    migrate_staging(project, vid)
     names = set(plan.names) - labeled_frames(project, vid)
     if not names:
         return 0
@@ -164,15 +144,10 @@ def purge_unlabeled_frames(project, plan: UnlabeledFrames) -> int:
                 path.unlink()
                 removed += 1
 
-    dataset_dir = project.layout.staging_dataset_dir(vid)
-    for name in names:
-        link = dataset_dir / name
-        if link.is_symlink():
-            link.unlink()
-    staged = find_collected_data(dataset_dir)
-    if staged is not None:
-        _drop_rows(staged, names)
-    prune_machine_labels(dataset_dir, names)
+    proposals = read_proposals(project, vid)
+    gone = proposals["image"].isin(list(names))
+    if gone.any():
+        write_proposals(project, vid, proposals[~gone])
 
     parquet = project.layout.labels_parquet(vid)
     if parquet.is_file():

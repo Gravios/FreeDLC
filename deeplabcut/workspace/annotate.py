@@ -1,39 +1,25 @@
-"""Launch the napari-deeplabcut annotator on a workspace project's video.
+"""Annotate a workspace project's video in napari, on the workspace itself.
 
-napari-deeplabcut is built for the legacy DLC layout: it opens a ``config.yaml`` plus a
-``labeled-data/<dataset>/`` folder of frames, and on save writes ``CollectedData_*`` back
-into that folder. A workspace project has neither shape, so this module bridges from the
-workspace side, which works with a stock napari-deeplabcut:
+napari-freedlc opens a video's annotation folder, ``sources/annotations/<video_id>/``:
+it shows the original-resolution frames in ``frames/original/`` with the labels in
+``labels.parquet`` -- put in original pixels when ``labels.toml`` says they are stored
+in processed ones -- and saves the labels back to ``labels.parquet`` in original pixels,
+with a ``labels.toml`` saying so. A model's proposed positions, ``proposals.parquet``
+(``fdlc extract --from-run``, ``fdlc import --propose``), come up as a layer of their
+own; saving that layer accepts them into the labels, and the frames labeled then are
+dropped from the proposals. There is one copy of the labels, and it is the workspace's.
 
-1. Frames are ensured in ``sources/annotations/<video_id>/frames/original/`` (extracted
-   if absent).
-2. A DLC-shaped *staging* tree is built under ``<root>/.annotate/<video_id>/`` -- a
-   synthesized ``config.yaml`` and a ``labeled-data/<video_id>/`` of symlinks to the
-   frames -- which is exactly what napari expects to open and save into.
-3. napari is launched on that staging tree (blocking until the window closes).
-4. On close, the ``CollectedData_*`` napari wrote is ingested into
-   ``sources/annotations/<video_id>/labels.parquet``.
+:func:`annotate_video` is what ``fdlc annotate`` runs:
 
-Data flows one way through the staging tree: frames are *viewed* through it and labels
-are *read* out of it. The frames stay where extraction put them; nothing is ever linked
-or copied back from the staging view into ``sources/``.
+1. Frames are ensured in ``frames/original/`` (extracted if absent).
+2. A staging tree an earlier FreeDLC version left (``.annotate/<video_id>/``, a legacy
+   DLC view napari saved into) is taken in once and set aside (:func:`migrate_staging`).
+3. napari is launched on the annotation folder, blocking until the window closes.
+4. Proposals for frames that are labeled now are dropped, as napari does when it saves
+   (:func:`prune_proposals`; a session that saved the labels another way is covered).
 
-napari shows existing labels from the staged ``CollectedData_*`` file, and what it
-saves there replaces ``labels.parquet`` when the window closes. A staging tree without
-that file -- a migrated project, or a deleted ``.annotate/`` -- would therefore open
-with no labels and lose them on the next save, so staging first writes the file from
-``labels.parquet`` (:func:`restore_collected_data`).
-
-A model's proposed positions (``fdlc extract --from-run``) are staged as
-``machinelabels-iter0.h5``. napari shows that file as a layer of its own and merges it
-into ``CollectedData`` only when that layer is saved, so a proposal is never taken for
-a label unless the annotator accepts it. Frames that hold labels after a session are
-dropped from the file (:func:`prune_machine_labels`).
-
-The staging tree persists (it is not a temp dir), so if napari or the ingest step fails
-the raw labels are still recoverable and re-running annotate re-ingests them. napari is
-imported lazily inside :func:`launch_napari`, so the rest of this module -- and the CLI --
-imports and tests without Qt.
+napari is imported lazily inside :func:`launch_napari`, so the rest of this module --
+and the CLI -- imports and tests without Qt.
 """
 
 from __future__ import annotations
@@ -42,33 +28,39 @@ import logging
 from pathlib import Path
 
 from . import ids
-from .annotations import _image_name, find_collected_data, ingest_video_annotations
+from .annotations import (
+    collected_data_to_long_df,
+    find_collected_data,
+    ingest_video_annotations,
+    read_collected_data,
+    read_proposals,
+    write_proposals,
+)
 from .frames import extract_frames
 from .layout import Layout
-from .util import materialize
 
 log = logging.getLogger(__name__)
 
 __all__ = [
     "STAGING_DIRNAME",
     "MACHINE_LABELS",
-    "restore_collected_data",
-    "prune_machine_labels",
+    "labeled_images",
+    "labeled_frame_names",
     "resolve_video_id",
-    "synthesize_config",
-    "stage_annotation_project",
+    "migrate_staging",
+    "prune_proposals",
+    "check_annotator",
     "launch_napari",
     "annotate_video",
 ]
 
 STAGING_DIRNAME = Layout.STAGING_DIRNAME
 
-#: the staged file of a model's proposed positions (DLC's name for machine predictions)
+#: the proposals file of the staging earlier versions used (DLC's name for machine predictions)
 MACHINE_LABELS = "machinelabels-iter0.h5"
 
-DEFAULT_DOTSIZE = 6
-DEFAULT_PCUTOFF = 0.6
-DEFAULT_COLORMAP = "viridis"
+#: the suffix a staging folder gets once it has been taken in
+MIGRATED_SUFFIX = ".migrated"
 
 
 def resolve_video_id(project, video: str) -> str:
@@ -90,127 +82,96 @@ def resolve_video_id(project, video: str) -> str:
     )
 
 
-def synthesize_config(project, *, scorer: str) -> dict:
-    """Build the legacy ``config.yaml`` dict napari needs from the project's manifest.
-
-    The ``[display]`` table sets ``dotsize`` and ``colormap``, and adds the
-    ``bodypart_colors``/``bodypart_sizes`` napari-freedlc reads for markers with a
-    style of their own.
-    """
-    from .display import annotator_config
-
-    cfg = project.config
-    config = {
-        "Task": cfg.task,
-        "scorer": scorer,
-        "multianimalproject": bool(cfg.multi_animal),
-        "individuals": list(cfg.individuals),
-        "bodyparts": list(cfg.bodyparts),
-        "multianimalbodyparts": list(cfg.bodyparts),
-        "uniquebodyparts": list(cfg.unique_bodyparts),
-        "skeleton": [list(edge) for edge in cfg.skeleton],
-        "dotsize": DEFAULT_DOTSIZE,
-        "pcutoff": DEFAULT_PCUTOFF,
-        "colormap": DEFAULT_COLORMAP,
-    }
-    config.update(annotator_config(cfg.style))
-    return config
-
-
-def _scorer(project) -> str:
-    for name in project.config.experimenters:
-        if str(name).strip():
-            return str(name).strip()
-    return "labeler"
-
-
 def labeled_images(long) -> set[str]:
     """Image names in long-form labels that hold at least one placed marker."""
     return set(long.loc[long["x"].notna() & long["y"].notna(), "image"])
 
 
-def restore_collected_data(project, video_id: str, dataset_dir: Path, *, scorer: str) -> Path | None:
-    """Write ``labels.parquet`` into the staging as ``CollectedData_<scorer>.h5`` if it has none.
-
-    The labels are put in original pixels, which is what the annotator shows. Returns
-    the file written, or ``None`` when the staging already has a CollectedData file or
-    there are no labels.
-
-    Raises:
-        ValueError: if the stored labels cannot be put in original pixels.
-    """
+def labeled_frame_names(project, video_id: str) -> set[str]:
+    """Frames of ``video_id`` with a marker placed in ``labels.parquet``."""
     import pandas as pd
 
-    from .annotations import long_df_to_collected_data, write_collected_data
-
     parquet = project.layout.labels_parquet(video_id)
-    if find_collected_data(dataset_dir) is not None or not parquet.is_file():
-        return None
-    labels = pd.read_parquet(parquet)
-    sx, sy = project.labels_scale_to(video_id, "original")
-    labels = labels.assign(x=labels["x"] * sx, y=labels["y"] * sy)
-    wide = long_df_to_collected_data(labels, project, scorer=scorer, dataset=video_id)
-    path = write_collected_data(wide, dataset_dir / f"CollectedData_{scorer}.h5")
-    log.warning("%s: the annotator had no copy of the labels; wrote %d labeled frame(s) to %s",
-                video_id, len(labeled_images(labels)), path)
-    return path
+    return labeled_images(pd.read_parquet(parquet)) if parquet.is_file() else set()
 
 
-def prune_machine_labels(dataset_dir: Path, labeled: set[str]) -> int:
-    """Drop the frames in ``labeled`` from the staged proposals; return how many went.
+def migrate_staging(project, video_id: str) -> list[str]:
+    """Take in the annotator staging an earlier FreeDLC version left for ``video_id``.
 
-    The file is removed once no frame is left in it.
+    Those versions showed napari a legacy DLC view of the frames under
+    ``.annotate/<video_id>/`` and read the labels back out of it when napari closed.
+    What is there is brought into the workspace:
+
+    - labels napari saved there that were not read back (``CollectedData_*`` newer than
+      ``labels.parquet``: the session did not close cleanly) are ingested, in the
+      original pixels they were placed in;
+    - a model's proposals staged there (``machinelabels-iter0.h5``) join
+      ``proposals.parquet``, for the frames not labeled.
+
+    The folder is then renamed ``<video_id>.migrated`` so it is not taken in again; it is
+    no longer used and can be deleted. Each step is logged (a warning: files changed),
+    since any command that reads labels may be the first to find the staging. Returns
+    what was done, one line each (none when there was no staging).
     """
-    from .annotations import read_collected_data, write_collected_data
+    staging = project.layout.staging_dir(video_id)
+    if not staging.is_dir():
+        return []
+    done = []
+    dataset = project.layout.staging_dataset_dir(video_id)
+    collected = find_collected_data(dataset)
+    parquet = project.layout.labels_parquet(video_id)
+    if collected is not None and (not parquet.is_file() or collected.stat().st_mtime > parquet.stat().st_mtime):
+        long, _ = ingest_video_annotations(project, video_id, collected, None)
+        done.append(f"ingested {len(labeled_images(long))} labeled frame(s) napari had saved in {collected}")
 
-    path = Path(dataset_dir) / MACHINE_LABELS
-    if not path.is_file():
+    machine = dataset / MACHINE_LABELS
+    if machine.is_file():
+        import pandas as pd
+
+        staged = collected_data_to_long_df(read_collected_data(machine), likelihood=True)
+        staged = staged[~staged["image"].isin(list(labeled_frame_names(project, video_id)))]
+        earlier = read_proposals(project, video_id)
+        merged = pd.concat([earlier[~earlier["image"].isin(list(staged["image"]))], staged], ignore_index=True)
+        write_proposals(project, video_id, merged)
+        done.append(f"moved the proposals for {staged['image'].nunique()} unlabeled frame(s) to "
+                    f"{project.layout.proposals_parquet(video_id).name}")
+
+    target = staging.with_name(staging.name + MIGRATED_SUFFIX)
+    n = 1
+    while target.exists():
+        n += 1
+        target = staging.with_name(f"{staging.name}{MIGRATED_SUFFIX}{n}")
+    staging.rename(target)
+    done.append(f"set the old annotator staging aside as {target}; it is no longer used and can be deleted")
+    for line in done:
+        log.warning("%s: %s", video_id, line)
+    return done
+
+
+def prune_proposals(project, video_id: str) -> int:
+    """Drop the proposals for frames of ``video_id`` that are labeled now; return how many frames."""
+    labeled = labeled_frame_names(project, video_id)
+    proposals = read_proposals(project, video_id)
+    spent = proposals["image"].isin(list(labeled))
+    if not spent.any():
         return 0
-    wide = read_collected_data(path)
-    names = [_image_name(k) for k in wide.index]
-    keep = [name not in labeled for name in names]
-    dropped = len(names) - sum(keep)
-    if not dropped:
-        return 0
-    if not any(keep):
-        path.unlink()
-    else:
-        write_collected_data(wide[keep], path)
-    return dropped
+    write_proposals(project, video_id, proposals[~spent])
+    return int(proposals.loc[spent, "image"].nunique())
 
 
-def stage_annotation_project(project, video_id: str, frames: list[Path], *, scorer: str) -> tuple[Path, Path]:
-    """Build the DLC-shaped staging tree napari opens; return ``(config_path, dataset_dir)``.
-
-    ``<root>/.annotate/<video_id>/`` gets a ``config.yaml`` and a ``labeled-data/<video_id>/``
-    holding one symlink per frame in ``frames``. Idempotent, and self-correcting: every
-    link is checked against its frame and re-made if it is missing, dangling or points
-    elsewhere, and links to frames no longer in ``frames`` (dropped by a re-extraction)
-    are removed. Only symlinks are ever pruned -- any ``CollectedData_*`` napari
-    previously wrote there is left in place so existing labels reload, and when there
-    is none, one is written from ``labels.parquet`` (:func:`restore_collected_data`).
-    """
-    import yaml
-
-    dataset_dir = project.layout.staging_dataset_dir(video_id)
-    dataset_dir.mkdir(parents=True, exist_ok=True)
-
-    wanted = {Path(frame).name for frame in frames}
-    for staged in dataset_dir.glob("*.png"):
-        if staged.is_symlink() and staged.name not in wanted:
-            staged.unlink()
-    for frame in frames:
-        materialize(frame, dataset_dir / Path(frame).name, "symlink")
-    restore_collected_data(project, video_id, dataset_dir, scorer=scorer)
-
-    config_path = project.layout.staging_config(video_id)
-    with config_path.open("w", encoding="utf-8") as fh:
-        yaml.safe_dump(synthesize_config(project, scorer=scorer), fh, sort_keys=False)
-    return config_path, dataset_dir
+def check_annotator() -> None:
+    """Raise ImportError unless the installed napari-freedlc opens workspace folders."""
+    try:
+        from napari_deeplabcut.core import workspace_reader  # noqa: F401
+    except ImportError as err:
+        raise ImportError(
+            "the installed napari-deeplabcut cannot open a workspace project's folder; install "
+            "napari-freedlc 0.4 or newer (see the README: `pip install -e ./napari-freedlc`)"
+        ) from err
 
 
-def launch_napari(config_path: Path, dataset_dir: Path) -> None:
-    """Open napari-deeplabcut on ``[dataset_dir, config_path]`` and block until closed.
+def launch_napari(annotation_dir: Path) -> None:
+    """Open napari-freedlc on a video's annotation folder and block until the window closes.
 
     Isolated so it is the only part that needs Qt; imported lazily.
 
@@ -222,12 +183,12 @@ def launch_napari(config_path: Path, dataset_dir: Path) -> None:
     import os
 
     os.environ.setdefault("QT_API", "pyside6")
-    import napari  # noqa: F401
+    check_annotator()
     from napari import Viewer, run
 
     viewer = Viewer()
     viewer.window.add_plugin_dock_widget("napari-deeplabcut", "Keypoint controls")
-    viewer.open([str(dataset_dir), str(config_path)], plugin="napari-deeplabcut")
+    viewer.open(str(annotation_dir), plugin="napari-deeplabcut")
     run()
 
 
@@ -239,44 +200,31 @@ def annotate_video(
     mode: str = "uniform",
     _launch=launch_napari,
 ) -> str:
-    """Extract-if-needed, launch napari to annotate ``video``, and ingest labels on close.
+    """Extract-if-needed, then open napari on ``video``'s annotation folder until it closes.
 
-    Frames are staged from the *original* video so markers are placed on full-resolution
-    images, and the labels are stored as placed: ``labels.parquet`` holds original-pixel
-    coordinates and ``labels.toml`` says so. They are not scaled to the processed video
-    here. Which frame set a model trains on is chosen at training time, and the
-    conversion belongs there: stored in the pixels they were drawn in, the labels stay
-    valid when the processed video is replaced by one of another size, and what is on
-    disk is what the annotator saw.
-
-    Only the labels are ingested. The frames napari showed are the workspace's own
-    ``frames/original/`` files, reached through the staging symlinks, so there is
-    nothing to bring in -- and linking them "into" the workspace from the staging
-    view would replace each frame with a symlink to itself.
+    Frames are extracted from the *original* video, so markers are placed on
+    full-resolution images, and napari stores the labels as placed: ``labels.parquet``
+    holds original-pixel coordinates and ``labels.toml`` says so. They are not scaled
+    to the processed video. Which frame set a model trains on is chosen at training
+    time, and the conversion belongs there: stored in the pixels they were drawn in,
+    the labels stay valid when the processed video is replaced by one of another size,
+    and what is on disk is what the annotator saw.
 
     ``_launch`` is injected so the orchestration can be tested without Qt. Returns the
     resolved ``video_id``.
     """
     video_id = resolve_video_id(project, video)
-    frames = extract_frames(project, video_id, n=n, mode=mode)
-    scorer = _scorer(project)
-    config_path, dataset_dir = stage_annotation_project(project, video_id, frames, scorer=scorer)
+    extract_frames(project, video_id, n=n, mode=mode)
+    migrate_staging(project, video_id)
 
-    _launch(config_path, dataset_dir)
+    _launch(project.layout.annotation_dir(video_id))
 
-    # napari has closed: pull whatever labels were saved into the workspace, in the
-    # pixels they were placed in. Nothing is scaled here; `train` and `evaluate`
-    # convert to the frame set they are asked to use.
-    collected = find_collected_data(dataset_dir)
-    if collected is None:
-        log.info("no CollectedData written for %s; nothing to ingest", video_id)
-        return video_id
-    long, _ = ingest_video_annotations(project, video_id, collected, None)
-    n_images = len(dict.fromkeys(long["image"].tolist()))
-    log.info("ingested %d annotated frame(s) in original pixels -> %s",
-             n_images, project.layout.labels_parquet(video_id))
-    accepted = prune_machine_labels(dataset_dir, labeled_images(long))
+    if project.layout.labels_parquet(video_id).is_file():
+        log.info("%d labeled frame(s) in %s", len(labeled_frame_names(project, video_id)),
+                 project.layout.labels_parquet(video_id))
+    else:
+        log.info("no labels saved for %s", video_id)
+    accepted = prune_proposals(project, video_id)
     if accepted:
-        log.info("%d frame(s) now labeled were dropped from the proposals in %s",
-                 accepted, dataset_dir / MACHINE_LABELS)
+        log.info("%d frame(s) now labeled were dropped from the proposals", accepted)
     return video_id

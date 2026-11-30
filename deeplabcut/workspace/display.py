@@ -23,8 +23,8 @@
 Every key is optional. Colors are names or hex codes (anything matplotlib reads).
 Sizes are dot diameters in pixels of the image they are drawn on -- the frame in
 napari, the video in a labeled video. Marker colors and sizes are used by the
-annotator (``fdlc annotate``) and by labeled videos; skeleton lines are drawn only
-in labeled videos.
+annotator (napari-freedlc reads this table from ``project.toml``) and by labeled
+videos; skeleton lines are drawn only in labeled videos.
 
 :func:`parse_display` checks a table once, when the project is opened, so a typo
 in a marker name or a color stops every command with one message instead of
@@ -36,7 +36,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["DisplayStyle", "parse_display", "annotator_config", "video_style"]
+__all__ = ["DisplayStyle", "parse_display", "video_style"]
 
 _TOP_KEYS = {"dotsize", "colormap", "line_color", "line_width", "bodyparts", "edges"}
 _MARKER_KEYS = {"color", "size"}
@@ -162,24 +162,6 @@ def parse_display(
         raise ValueError("project.toml [display]:\n  " + "\n  ".join(problems))
     return DisplayStyle(dotsize=dotsize, colormap=colormap, line_color=line_color, line_width=width,
                         colors=colors, sizes=sizes, edge_colors=edge_colors, edge_widths=edge_widths)
-
-
-def annotator_config(style: DisplayStyle) -> dict[str, Any]:
-    """The keys napari-freedlc reads from the annotator's ``config.yaml`` for this style.
-
-    ``dotsize`` and ``colormap`` only when set (the caller supplies defaults);
-    ``bodypart_colors`` and ``bodypart_sizes`` only when some marker has its own.
-    """
-    out: dict[str, Any] = {}
-    if style.dotsize is not None:
-        out["dotsize"] = style.dotsize
-    if style.colormap is not None:
-        out["colormap"] = style.colormap
-    if style.colors:
-        out["bodypart_colors"] = dict(style.colors)
-    if style.sizes:
-        out["bodypart_sizes"] = dict(style.sizes)
-    return out
 
 
 def _bgr(color: str) -> tuple[int, int, int]:

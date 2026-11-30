@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import tempfile
 from pathlib import Path
 
@@ -19,9 +20,7 @@ from deeplabcut import workspace as ws
 from deeplabcut.workspace import cli
 from deeplabcut.workspace.annotate import MACHINE_LABELS
 from deeplabcut.workspace.annotations import (
-    collected_data_to_long_df,
     long_df_to_collected_data,
-    read_collected_data,
     write_collected_data,
     write_labels_parquet,
 )
@@ -51,8 +50,9 @@ def _long(placed: dict[str, float], images, likelihood=False):
 def _project(d: Path, *, legacy_target: Path | None = None):
     """``clip`` with six frames in both sets.
 
-    Labeled: img000 and img001 in labels.parquet, img002 only in the staged
-    CollectedData (saved, not ingested). Proposed: img003. Unlabeled: img003-img005.
+    Labeled: img000 and img001 in labels.parquet, img002 only in the CollectedData an
+    earlier version staged (saved, not ingested). Proposed, in that staging: img003.
+    Unlabeled: img003-img005.
     """
     proj = ws.Project.create(d / "ws", task="reach", bodyparts=BODYPARTS)
     for kind in ("original", "processed"):
@@ -66,6 +66,7 @@ def _project(d: Path, *, legacy_target: Path | None = None):
             else:
                 (frames_dir / name).write_bytes(b"png")
     write_labels_parquet(_long({"img000.png": 5.0, "img001.png": 6.0}, FRAMES), proj.layout.labels_parquet("clip"))
+    os.utime(proj.layout.labels_parquet("clip"), (1, 1))  # older than what napari saved in the staging
     staging = proj.layout.staging_dataset_dir("clip")
     staging.mkdir(parents=True)
     for name in FRAMES:
@@ -79,7 +80,7 @@ def _project(d: Path, *, legacy_target: Path | None = None):
     return proj
 
 
-def test_plan_counts_staged_labels_as_labels():
+def test_plan_counts_the_labels_an_old_staging_holds():
     with tempfile.TemporaryDirectory() as d:
         proj = _project(Path(d))
         plan = plan_unlabeled_frames(proj, "clip")
@@ -112,19 +113,15 @@ def test_purge_lists_first_and_removes_with_yes():
             left = sorted(p.name for p in lay.frames_dir("clip", kind).glob("*.png"))
             assert left == FRAMES[:4], (kind, left)
         assert legacy.is_file()                                       # the link went, not its target
-        staging = lay.staging_dataset_dir("clip")
-        assert sorted(p.name for p in staging.glob("*.png")) == FRAMES[:4]
-        staged = collected_data_to_long_df(read_collected_data(staging / "CollectedData_me.h5"))
-        assert sorted(set(staged["image"])) == FRAMES[:4]
-        assert (staging / "CollectedData_me.h5.bak").is_file()
+        assert not lay.staging_dir("clip").exists()                   # the old staging was taken in
         assert sorted(set(pd.read_parquet(lay.labels_parquet("clip"))["image"])) == FRAMES[:4]
-        assert (staging / MACHINE_LABELS).is_file()                   # img003's proposals stay
+        assert set(pd.read_parquet(lay.proposals_parquet("clip"))["image"]) == {"img003.png"}  # kept
 
         code, out = _run(["purge", "--unlabeled-frames", "--yes", "--project", ws_])
         assert code == 0 and "removed 1 unlabeled frame(s)" in out
-        assert not (staging / MACHINE_LABELS).exists()                # its last frame went
+        assert not lay.proposals_parquet("clip").exists()            # its last frame went
         labels = pd.read_parquet(lay.labels_parquet("clip"))
-        assert labels["x"].notna().sum() == 2 and sorted(set(labels["image"])) == FRAMES[:3]
+        assert labels["x"].notna().sum() == 3 and sorted(set(labels["image"])) == FRAMES[:3]
         code, out = _run(["purge", "--unlabeled-frames", "--project", ws_])
         assert code == 0 and "no unlabeled frame to remove" in out and "nothing to remove" in out
 

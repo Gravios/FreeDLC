@@ -11,8 +11,8 @@ reads them from a parquet file and puts them where the project's tools find them
 * **as labels** (:func:`import_labels`): positions at chosen frames are added to a
   video's ``labels.parquet``, extracting those frames when they are not extracted
   yet -- training data, ready to check in ``annotate``. With ``propose`` they are
-  staged as napari *machine labels* instead (as ``extract --from-run`` does), to be
-  accepted frame by frame;
+  written as proposals instead (``proposals.parquet``, as ``extract --from-run`` does),
+  to be accepted in napari frame by frame;
 * **as a run** (:func:`import_run`): the whole pose becomes an ``analyze`` run, laid
   out as ``apply`` writes one (``<video>.parquet`` beside its ``<video>.toml``
   record), so ``compare``, ``extract --from-run`` and ``label`` take it like a
@@ -370,8 +370,7 @@ def select_frames(long, *, frames=None, n: int | None = 20, every: bool = False,
 
 # ---------------------------------------------------------------------------- labels
 def import_labels(project, long, vid: str, kind: str, frames: list[int], *, overwrite: bool = False,
-                  propose: bool = False, min_likelihood: float = 0.0, scorer: str = "import",
-                  dry_run: bool = False) -> dict:
+                  propose: bool = False, min_likelihood: float = 0.0, dry_run: bool = False) -> dict:
     """Add ``long``'s markers at ``frames`` to ``vid``'s labels (or proposals).
 
     Frames not extracted yet are extracted (from the original video, and the
@@ -379,14 +378,12 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
     pixels the labels are stored in. A marker already labeled in a frame keeps its
     position unless ``overwrite``; markers below ``min_likelihood`` are not placed.
 
-    The labels are written to ``labels.parquet`` and to the annotator's copy in
-    ``.annotate/`` when there is one -- that copy replaces ``labels.parquet`` when
-    napari closes, so it must hold them too; its previous version is kept as
-    ``.bak``.
+    The labels are written to ``labels.parquet``, the one copy napari shows and saves;
+    its previous version is kept as ``.bak``.
 
-    With ``propose`` the positions are staged as machine labels instead (see
-    :func:`~.refine.propose_labels`): neither file is touched, and frames already
-    labeled are skipped.
+    With ``propose`` the positions are written as proposals instead
+    (``proposals.parquet``, see :func:`~.refine.propose_labels`): the labels are not
+    touched, and frames already labeled are skipped.
 
     Returns a summary dict: ``frames`` (selected), ``extracted`` (new frame files),
     ``placed``, ``kept`` (already labeled, left), ``replaced``, ``target``.
@@ -395,15 +392,8 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
 
     import pandas as pd
 
-    from .annotate import labeled_images
-    from .annotations import (
-        collected_data_to_long_df,
-        find_collected_data,
-        long_df_to_collected_data,
-        read_collected_data,
-        write_collected_data,
-        write_labels_parquet,
-    )
+    from .annotate import labeled_images, migrate_staging
+    from .annotations import write_labels_parquet
     from .frames import add_frames, frame_index
     from .manifest import write_manifest
     from .schema import LabelsRecord
@@ -412,6 +402,7 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
     summary = {"frames": len(frames), "extracted": 0, "placed": 0, "kept": 0, "replaced": 0, "target": None}
     if dry_run or not frames:
         return summary
+    migrate_staging(project, vid)  # labels an earlier version left in its staging count too
     written = add_frames(project, vid, frames)
     summary["extracted"] = len(written)
     names = {}
@@ -429,7 +420,7 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
         from .refine import propose_labels
 
         target, placed = propose_labels(project, vid, picked, {n: f for f, n in names.items()},
-                                        scale=(sx, sy), min_likelihood=min_likelihood, scorer=scorer)
+                                        scale=(sx, sy), min_likelihood=min_likelihood)
         summary.update(placed=placed, target=str(target))
         return summary
 
@@ -438,15 +429,10 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
     new = pd.DataFrame({"image": picked["frame"].map(names), "individual": picked["individual"],
                         "bodypart": picked["bodypart"], "x": picked["x"] * sx, "y": picked["y"] * sy})
 
-    # what is labeled now, in original pixels: the annotator's copy when it has one (it
-    # replaces labels.parquet on close), else labels.parquet
+    # what is labeled now, in original pixels
     parquet = project.layout.labels_parquet(vid)
     stored_to_orig = project.labels_scale_to(vid, "original") if parquet.is_file() else (1.0, 1.0)
-    dataset_dir = project.layout.staging_dataset_dir(vid)
-    staged = find_collected_data(dataset_dir)
-    if staged is not None:
-        base = collected_data_to_long_df(read_collected_data(staged))
-    elif parquet.is_file():
+    if parquet.is_file():
         base = pd.read_parquet(parquet)
         base = base.assign(x=base["x"] * stored_to_orig[0], y=base["y"] * stored_to_orig[1])
     else:
@@ -469,20 +455,13 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
     out = merged.assign(x=merged["x"] * to_stored[0], y=merged["y"] * to_stored[1])
     if not project.layout.labels_toml(vid).is_file():
         write_manifest(project.layout.labels_toml(vid), LabelsRecord(video_id=vid, space="original").to_dict())
+    if parquet.is_file():
+        shutil.copy2(parquet, parquet.with_name(parquet.name + ".bak"))
     write_labels_parquet(out, parquet)
     summary["target"] = str(parquet)
-    if staged is not None:
-        shutil.copy2(staged, staged.with_name(staged.name + ".bak"))
-        wide = long_df_to_collected_data(merged, project, scorer=_staged_scorer(staged), dataset=vid)
-        write_collected_data(wide, staged)
     log.info("%s: %d marker(s) in %d frame(s); %d labeled frame(s) now",
              vid, summary["placed"], len(names), len(labeled_images(merged)))
     return summary
-
-
-def _staged_scorer(path: Path) -> str:
-    stem = Path(path).stem
-    return stem[len("CollectedData_"):] if stem.startswith("CollectedData_") else "labeler"
 
 
 # ---------------------------------------------------------------------------- runs

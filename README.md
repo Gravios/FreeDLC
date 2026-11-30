@@ -72,11 +72,13 @@ fdlc --help
 ```
 
 napari-freedlc installs as the `napari-deeplabcut` package, version
-`0.3.2+freedlc`. That satisfies the `napari-deeplabcut>=0.3.1` that `[gui]` asks
-for, so re-installing `FreeDLC[gui]` keeps it; only an upgrade (`pip install -U`)
-would swap in the newer PyPI release, and re-running the last install line puts
-the fork back. (An older napari-freedlc checkout reports `0.1.devN` and is still replaced;
-pull it and re-run that line.)
+`0.4.0+freedlc`. That satisfies the `napari-deeplabcut>=0.3.1` that `[gui]` asks
+for, and pip ranks it above PyPI's `0.4.0`, so re-installing `FreeDLC[gui]` keeps
+it; only an upgrade (`pip install -U`) to a later PyPI release would swap it out,
+and re-running the last install line puts the fork back. `fdlc annotate` opens a
+video's workspace folder in napari, which takes napari-freedlc 0.4 or newer: with
+an older checkout (`0.3.2+freedlc`, `0.1.devN`) or the PyPI package it says so;
+pull the clone and re-run that line.
 The GUIs are Qt 6 only (PySide6): if napari reports PyQt5, see
 [the troubleshooting notes](docs/workspace_cli.md#napari-freedlc-needs-qt-6-pyside6-or-pyqt6-but-napari-is-running-on-pyqt5).
 On Linux with X11, Qt 6.5+ also needs `sudo apt install libxcb-cursor0`.

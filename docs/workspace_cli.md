@@ -77,13 +77,15 @@ The examples on this page name the project (`ws`) so they work from anywhere.
 |     |- frames/original/     frames you annotate on
 |     |- frames/processed/    the same frames from the processed video
 |     |- labels.parquet       the annotations
-|     '- labels.toml          which pixel space labels.parquet is in
+|     |- labels.toml          which pixel space labels.parquet is in
+|     '- proposals.parquet    markers a model proposed, until accepted (extract --from-run)
 |- models/<model_id>/         portable model bundles (model.toml, pose.yaml, snapshots/, train_frames.txt)
 |- backgrounds/<name>/        background plates for `preprocess --underlay` (fdlc background)
 |- runs/<kind>/<run_id>/      one directory per train / evaluate / analyze run;
 |                             an analyze run holds <video>.parquet, .toml, .mp4 per video
 |- derived/                   reserved; nothing writes here yet
-'- .annotate/<video_id>/      staging for the annotator (see "Annotate")
+'- .annotate/<video_id>.migrated/   the annotator staging of earlier versions, set aside
+                                     (see "Annotate"); safe to delete
 ```
 
 ## Videos for applying a model
@@ -266,8 +268,7 @@ the current pairing.
 `frames o/p` counts the readable frames in `frames/original/` and
 `frames/processed/`. `labeled` counts the extracted frames with at least one
 marker placed, of all extracted frames (the original ones, or the processed ones
-for a video without originals); labels saved in napari but not yet read in
-count. `fdlc purge --unlabeled-frames` removes the rest.
+for a video without originals). `fdlc purge --unlabeled-frames` removes the rest.
 
 `--link` controls how the media is stored: `symlink` (default), `copy`, or
 `reference` (record the path only). `--exist-ok` re-registers an id; it replaces
@@ -360,15 +361,20 @@ re-annotate.
 fdlc annotate session1 --project ws
 ```
 
-This opens the napari annotator (the `napari-freedlc` plugin) on the original
-frames, extracting them first if there are none yet (`-n`, `--mode` as for
-`extract`). Save the keypoints layer in napari (File > Save Selected Layer(s),
-Ctrl+S), then close the window. On close, what was last saved is read into the
-workspace -- changes made after the last save are not:
+This opens the napari annotator (the `napari-freedlc` plugin, 0.4 or newer) on the
+video's folder, `sources/annotations/<video_id>/`, extracting frames first if there
+are none yet (`-n`, `--mode` as for `extract`). napari shows the original frames
+and the labels, and saving the keypoints layer (File > Save Selected Layer(s),
+Ctrl+S) writes straight into the workspace -- there is one copy of the labels, and
+nothing is read back when the window closes:
 
 - `labels.parquet` -- the annotations in long form, in the pixels of the original
   frames you placed them on;
 - `labels.toml` -- a record of that pixel space (`space = "original"`).
+
+You can also open a video without `fdlc`: in napari, open the folder
+`<project>/sources/annotations/<video_id>` (File > Open Folder, choosing
+napari-deeplabcut), or drag it onto the window.
 
 Having a processed video does not change what is stored. The coordinates are
 converted to the processed frames when a model is trained or evaluated on them
@@ -377,15 +383,16 @@ video with one of a different size.
 
 Projects annotated with earlier versions may hold labels that were scaled to the
 processed video when they were saved (`space = "processed"`, with the scale
-used). They keep working: the record says how to convert them.
+used). They keep working: napari shows them in original pixels, and the next save
+stores them that way.
 
-The annotator itself only ever sees `.annotate/<video_id>/`, a staging directory
-holding a synthesized `config.yaml`, symlinks to the frames, and the
-`CollectedData_*` file napari saves. Frames are only viewed through it; nothing
-is copied or linked back from it into `sources/`. It is kept between sessions so
-earlier labels reload. If it has no `CollectedData_*` file -- a migrated project,
-or after `.annotate/` was deleted -- one is written from `labels.parquet` before
-napari opens, so the existing labels are shown and kept.
+Earlier versions showed napari a staging copy of the video, `.annotate/<video_id>/`,
+and read the labels back from it when napari closed. The first command to touch
+such a video (`annotate`, `extract --from-run`, `import`, `purge`) takes in what
+is left there: labels saved there but never read back (a session that did not close
+cleanly) go into `labels.parquet`, staged proposals into `proposals.parquet`, and the
+folder is renamed `.annotate/<video_id>.migrated`. It is no longer used and can be
+deleted.
 
 Marker names are hidden in napari; hold **N** to show them. Marker colors and
 sizes come from the project's `[display]` table (see "Marker colors and sizes").
@@ -399,10 +406,8 @@ fdlc purge session1 --unlabeled-frames --yes  # one video
 ```
 
 Removes the extracted frames on which no marker is placed: from both frame sets
-(`frames/original/` and `frames/processed/`) and from the annotator's staging,
-together with their empty rows in `labels.parquet` and the staged
-`CollectedData_*` (kept as `.bak`). A frame with even one marker placed stays,
-and labels saved in napari but not yet read in count as placed. Without `--yes`
+(`frames/original/` and `frames/processed/`), together with their empty rows in
+`labels.parquet`. A frame with even one marker placed stays. Without `--yes`
 nothing is removed; the command only says, per video, how many frames would go.
 
 Frames `extract --from-run` added with proposed markers count as unlabeled until
@@ -785,35 +790,33 @@ on either video serves, since both have the same frame numbers.
 
 ### The proposed markers
 
-The run's positions are staged as DeepLabCut *machine labels*,
-`.annotate/<video>/labeled-data/<video>/machinelabels-iter0.h5`, scaled to original
-pixels and with their likelihoods. Only markers that reach the pcutoff -- those
-the labeled video draws -- are placed; `--propose-all` places every marker, and
-`--no-propose` none. Proposals already staged for other frames are kept, and the
-previous file is kept beside it as `.bak`. Your labels and `labels.parquet` are
-not touched.
+The run's positions are written as proposals, `proposals.parquet` beside the
+video's `labels.parquet`, scaled to original pixels and with their likelihoods. Only
+markers that reach the pcutoff -- those the labeled video draws -- are placed;
+`--propose-all` places every marker, and `--no-propose` none. Proposals already
+there for other frames are kept, and the previous file is kept beside it as `.bak`.
+Your labels and `labels.parquet` are not touched.
 
-In napari the proposals are a layer of their own, `machinelabels-iter0`, drawn as
-`x` beside your labels layer (`CollectedData_<scorer>`). They become labels only
-when you save **that layer**: napari then merges it into your labels -- adding its
-points, never deleting a label you already have -- and `annotate` reads them in
-when you close the window. So:
+In napari the proposals are a layer of their own, `<video> proposals`, drawn as `x`
+beside your labels layer (`<video> labels`). They become labels only when you save
+**that layer**: napari then merges it into `labels.parquet` -- adding its points,
+never deleting a label you already have. So:
 
-1. select the `machinelabels-iter0` layer and go through every proposed frame:
+1. select the `<video> proposals` layer and go through every proposed frame:
    move the markers that are wrong, delete those you cannot place, place the
    missing ones;
 2. save that layer (Ctrl+S); every frame in it is added to your labels, so do
-   this only once you have checked them all;
-3. close the window.
+   this only once you have checked them all.
 
-Closing without saving the machine layer leaves the proposals where they are, as
-proposals, for the next session. Frames that hold labels after a session are
-dropped from the proposals file, and it is removed once none are left.
+Closing without saving that layer leaves the proposals where they are, as
+proposals, for the next session. Frames that hold labels are dropped from the
+proposals file when labels are saved (and when `annotate` closes), and it is removed
+once none are left.
 
 ```text
 run 20261008-094012-3fa2c1, pcutoff 0.6: per video, up to 5 frame(s) showing at most 5 of 15 marker(s) and 5 showing the most
 session1: added 5 unsure (of 1312, showing 0-4) and 5 confident (of 80211, showing 15) -> ws/sources/annotations/session1/frames/original
-  proposed 87 marker(s) as machine labels -> ws/.annotate/session1/labeled-data/session1/machinelabels-iter0.h5
+  proposed 87 marker(s) -> ws/sources/annotations/session1/proposals.parquet
 ```
 
 Every individual's markers count towards the total, so in a multi-animal
@@ -888,14 +891,12 @@ processed one. The positions are converted to original pixels, as labels made in
 `annotate` are (or to the pixels older labels of the video are stored in).
 
 A marker already labeled in a frame keeps its position; `--overwrite` replaces it.
-The labels go into `labels.parquet` and, when there is one, the annotator's copy in
-`.annotate/` (which replaces `labels.parquet` when napari closes); the copy's
-previous version is kept as `.bak`. `--dry-run` says which frames would be labeled
-and changes nothing.
+The labels go into `labels.parquet`, whose previous version is kept as `.bak`.
+`--dry-run` says which frames would be labeled and changes nothing.
 
-`--propose` stages the markers as machine labels instead, as `extract --from-run`
-does (see "The proposed markers"): a layer to check in napari and accept by saving
-it. Then neither `labels.parquet` nor your labels are touched, and frames already
+`--propose` writes the markers as proposals instead (`proposals.parquet`), as
+`extract --from-run` does (see "The proposed markers"): a layer to check in napari
+and accept by saving it. Then `labels.parquet` is not touched, and frames already
 labeled are left out.
 
 ## Compare two models or two runs
@@ -1258,9 +1259,16 @@ frames from the video at the index in their file name. Do not use
 
 ### napari: `No supported images were found`
 
-The staged frame links point at missing files; newer `napari-freedlc` versions
-say how many and show one. Same fix as above: re-run `fdlc annotate`, which
-restores the frames and re-makes the links.
+The frames are links that point at missing files (a migrated project's); newer
+`napari-freedlc` versions say how many and show one. Same fix as above: re-run
+`fdlc annotate`, which restores the frames.
+
+### `cannot open the annotator (the installed napari-deeplabcut cannot open a workspace project's folder ...)`
+
+`fdlc annotate` opens the video's folder in napari, which needs napari-freedlc 0.4
+or newer; an older one, or the PyPI napari-deeplabcut, does not know the workspace
+layout. Update the clone and reinstall it (`git -C napari-freedlc pull`,
+`pip install -e ./napari-freedlc`).
 
 ### Training prints nothing between the dataset warnings and `trained -> ...`
 

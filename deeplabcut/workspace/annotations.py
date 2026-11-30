@@ -33,6 +33,9 @@ __all__ = [
     "long_df_to_collected_data",
     "write_collected_data",
     "write_labels_parquet",
+    "PROPOSAL_COLUMNS",
+    "read_proposals",
+    "write_proposals",
     "copy_frames",
     "find_collected_data",
     "ingest_video_annotations",
@@ -190,6 +193,34 @@ def write_labels_parquet(df, path: str | Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path, index=False)
     return path
+
+
+#: the columns of ``proposals.parquet``: labels' plus the model's likelihood
+PROPOSAL_COLUMNS = ["image", "individual", "bodypart", "x", "y", "likelihood"]
+
+
+def read_proposals(project, video_id: str):
+    """``video_id``'s proposed positions (original pixels), empty when there are none."""
+    import pandas as pd
+
+    path = project.layout.proposals_parquet(video_id)
+    if not path.is_file():
+        return pd.DataFrame({c: pd.Series(dtype=object if i < 3 else float) for i, c in enumerate(PROPOSAL_COLUMNS)})
+    return pd.read_parquet(path)[PROPOSAL_COLUMNS]
+
+
+def write_proposals(project, video_id: str, proposals) -> Path | None:
+    """Write ``video_id``'s proposals; with none left the file is removed. Returns the file, or None.
+
+    napari-freedlc shows them as a layer of their own, apart from the labels, and
+    saving that layer accepts them: they are merged into ``labels.parquet`` and the
+    images labeled then are dropped from this file.
+    """
+    path = project.layout.proposals_parquet(video_id)
+    if not len(proposals):
+        path.unlink(missing_ok=True)
+        return None
+    return write_labels_parquet(proposals[PROPOSAL_COLUMNS].reset_index(drop=True), path)
 
 
 def copy_frames(src_dir: str | Path, dest_dir: str | Path, images, *, link: str = "symlink") -> int:

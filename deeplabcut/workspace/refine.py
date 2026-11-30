@@ -28,8 +28,8 @@ they widen the coverage of the labeled set at little cost.
 :func:`video_id_for` maps that video back to a registered id. Frame numbers are
 shared by an original and its processed video, so a run on either serves.
 
-:func:`propose_labels` stages a run's predicted positions for new frames as napari
-machine labels (``machinelabels-iter0.h5``), in original pixels, so they come up as
+:func:`propose_labels` writes a run's predicted positions for new frames as
+proposals (``proposals.parquet``), in original pixels, so they come up in napari as
 markers to adjust rather than to place. They are kept apart from the labels: napari
 merges them in only when their layer is saved.
 """
@@ -231,9 +231,9 @@ def video_size(project, video_id: str, video: Path | None, kind: str | None) -> 
 
 def propose_labels(
     project, video_id: str, poses, frames: dict[str, int], *, scale: tuple[float, float],
-    min_likelihood: float, scorer: str = "fdlc",
+    min_likelihood: float,
 ) -> tuple[Path, int]:
-    """Stage a run's predicted positions for ``frames`` as machine labels for napari.
+    """Propose a run's predicted positions for ``frames`` as markers to adjust in napari.
 
     ``frames`` maps a frame file name to its frame number in ``poses`` (a run's
     long-form pose DataFrame). Positions are multiplied by ``scale`` -- run-video
@@ -241,35 +241,21 @@ def propose_labels(
     ``min_likelihood`` is left unplaced; each keeps its likelihood. Frames that
     already hold a label are skipped.
 
-    The file is ``machinelabels-iter0.h5`` beside the staged ``CollectedData``.
-    napari shows it as a layer of its own and merges it into the labels only when
-    that layer is saved; neither the labels nor ``labels.parquet`` are touched here.
-    Proposals already in the file for other frames are kept, and the previous file
-    is kept as ``.bak``. Returns the file and the number of markers placed.
+    They go to ``proposals.parquet`` beside ``labels.parquet``, which they do not
+    touch: napari shows them as a layer of their own and they become labels only when
+    that layer is saved. Proposals already there for other frames are kept, and the
+    previous file is kept as ``.bak``. Returns the file and the number of markers placed.
     """
     import shutil
 
     import numpy as np
     import pandas as pd
 
-    from .annotate import MACHINE_LABELS, labeled_images
-    from .annotations import (
-        collected_data_to_long_df,
-        find_collected_data,
-        long_df_to_collected_data,
-        read_collected_data,
-        write_collected_data,
-    )
+    from .annotate import labeled_frame_names, migrate_staging
+    from .annotations import read_proposals, write_proposals
 
-    dataset_dir = project.layout.staging_dataset_dir(video_id)
-    staged = find_collected_data(dataset_dir)
-    if staged is not None:  # what the annotator shows, saved or not yet ingested
-        labeled = labeled_images(collected_data_to_long_df(read_collected_data(staged)))
-    elif project.layout.labels_parquet(video_id).is_file():
-        labeled = labeled_images(pd.read_parquet(project.layout.labels_parquet(video_id)))
-    else:
-        labeled = set()
-
+    migrate_staging(project, video_id)  # labels an earlier version left in its staging count too
+    labeled = labeled_frame_names(project, video_id)
     by_frame = {f: name for name, f in frames.items() if name not in labeled}
     picked = poses[poses["frame"].isin(list(by_frame))].copy()
     if project.config.multi_animal:  # model slots idv0, idv1, ... -> the project's individuals
@@ -287,11 +273,11 @@ def propose_labels(
     })
     placed = int((proposals["x"].notna() & proposals["y"].notna()).sum())
 
-    target = dataset_dir / MACHINE_LABELS
+    target = project.layout.proposals_parquet(video_id)
+    earlier = read_proposals(project, video_id)
     if target.exists():
-        earlier = collected_data_to_long_df(read_collected_data(target), likelihood=True)
-        proposals = pd.concat([earlier[~earlier["image"].isin(list(by_frame.values()))], proposals],
-                              ignore_index=True)
         shutil.copy2(target, target.with_name(target.name + ".bak"))
-    wide = long_df_to_collected_data(proposals, project, scorer=scorer, dataset=video_id, likelihood=True)
-    return write_collected_data(wide, target), placed
+    proposals = pd.concat([earlier[~earlier["image"].isin(list(by_frame.values()))], proposals],
+                          ignore_index=True)
+    write_proposals(project, video_id, proposals)
+    return target, placed

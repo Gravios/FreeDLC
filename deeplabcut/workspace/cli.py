@@ -420,7 +420,6 @@ def _extract_from_run(args) -> int:
     n_markers = len(project.config.bodyparts) + len(project.config.unique_bodyparts)
     max_shown = args.max_shown if args.max_shown is not None else n_markers // 3
     n_low = args.n - n_best
-    proposer = f"fdlc-{run.manifest().model_id or run.run_id}"  # scorer of the machine labels
     print(f"run {run.run_id}, pcutoff {pcutoff:g}: per video, up to {n_low} frame(s) showing at most "
           f"{max_shown} of {n_markers} marker(s) and {n_best} showing the most")
 
@@ -470,13 +469,12 @@ def _extract_from_run(args) -> int:
         scale = (original[0] / size[0], original[1] / size[1])
         try:
             target, placed = refine.propose_labels(
-                project, vid, df, names, scale=scale, min_likelihood=0.0 if args.propose_all else pcutoff,
-                scorer=proposer)
-        except (ValueError, OSError, ImportError) as err:  # ImportError: no pytables for the .h5
+                project, vid, df, names, scale=scale, min_likelihood=0.0 if args.propose_all else pcutoff)
+        except (ValueError, OSError, ImportError) as err:  # ImportError: no pyarrow for the .parquet
             print(f"  no markers proposed: {err}")
             failures += 1
             continue
-        print(f"  proposed {placed} marker(s) as machine labels -> {target}")
+        print(f"  proposed {placed} marker(s) -> {target}")
 
     if only is not None and only not in matched:
         print(f"run {run.run_id} has no poses for {only}")
@@ -485,7 +483,7 @@ def _extract_from_run(args) -> int:
     if touched:
         print(f"label them with `fdlc annotate <video>{_project_flag(args)}` (e.g. {touched[0]})")
         if not args.no_propose:
-            print("in napari the proposals are their own layer (machinelabels-iter0, drawn as x): "
+            print("in napari the proposals are their own layer (<video> proposals, drawn as x): "
                   "correct them there and save that layer to add them to your labels")
     return 2 if failures else 0
 
@@ -585,8 +583,8 @@ def cmd_annotate(args) -> int:
     except (FileNotFoundError, ValueError, OSError) as err:
         print(err)
         return 2
-    except ImportError:
-        print("napari is required to annotate; install napari-freedlc (see the README's Install section)")
+    except ImportError as err:
+        print(f"cannot open the annotator ({err}); install napari-freedlc (see the README's Install section)")
         return 2
     labels = project.layout.labels_parquet(video_id)
     if labels.is_file():
@@ -1021,11 +1019,11 @@ def cmd_import_labels(args) -> int:
             continue
         try:
             s = import_labels(project, long, vid, kind, frames, overwrite=args.overwrite, propose=args.propose,
-                              min_likelihood=args.min_likelihood, scorer=f"import-{f.name.split('.')[0]}")
+                              min_likelihood=args.min_likelihood)
         except (ValueError, FileNotFoundError, OSError) as err:
             print(f"{vid}: {err}")
             return 2
-        what = "proposed as machine labels" if args.propose else "labeled"
+        what = "proposed" if args.propose else "labeled"
         extra = ""
         if s["kept"]:
             extra = f"; {s['kept']} already labeled and kept (--overwrite replaces them)"
@@ -1315,8 +1313,7 @@ def _plan_unlabeled_frames(args, project, named):
     def remove() -> str:
         for plan in plans:
             purge_unlabeled_frames(project, plan)
-        return (f"removed {total} unlabeled frame(s) from {len(plans)} video(s), from both frame sets and the "
-                "annotator's staging")
+        return f"removed {total} unlabeled frame(s) from {len(plans)} video(s), from both frame sets"
 
     return f"{total} unlabeled frame(s) from {len(plans)} video(s)", remove
 
@@ -1731,8 +1728,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "with labels, and every analyze run's labeled videos)")
     p.add_argument("--project", default=None, help=PROJECT_HELP)
     p.add_argument("--unlabeled-frames", action="store_true", dest="unlabeled_frames",
-                   help="extracted frames with no marker placed, in both frame sets and the annotator's "
-                        "staging, with any markers a model proposed for them")
+                   help="extracted frames with no marker placed, in both frame sets, with any markers a "
+                        "model proposed for them")
     p.add_argument("--keep-proposed", action="store_true", dest="keep_proposed",
                    help="keep unlabeled frames that have markers proposed by `extract --from-run`")
     p.add_argument("--labeled-videos", action="store_true", dest="labeled_videos",

@@ -10,7 +10,8 @@ module hard-codes directory names. The layout:
     |- project.toml
     |- sources/                     immutable inputs; the pipeline never writes here
     |  |- videos/<kind>/<video_id>/video.<ext> (+ video.toml)
-    |  '- annotations/<video_id>/{frames/<kind>/, labels.parquet, labels.toml}
+    |  '- annotations/<video_id>/{frames/<kind>/, labels.parquet, labels.toml,
+    |                              proposals.parquet}
     |- models/<model_id>/           portable model bundles
     |  |- model.toml
     |  |- pose.yaml
@@ -18,8 +19,9 @@ module hard-codes directory names. The layout:
     |- runs/<kind>/<run_id>/        one isolated dir per generating operation
     |  '- run.toml (+ per-video outputs)
     |- derived/<video_id>/          stable "latest" views into runs/ (symlinks)
-    '- .annotate/<video_id>/        annotator staging: a legacy-shaped *view* of a
-                                    video's frames (symlinks) + the labels saved there
+    '- .annotate/<video_id>/        annotator staging of earlier versions (a legacy-shaped
+                                    view of the frames + the labels saved there); taken in
+                                    once by `annotate`, see :func:`.annotate.migrate_staging`
 
 ``<kind>`` under ``sources/`` is ``original`` (full-resolution footage, the frames
 annotation happens on) or ``processed`` (the downscaled counterpart the model trains
@@ -114,12 +116,17 @@ class Layout:
     def labels_toml(self, video_id: str) -> Path:
         return self.annotation_dir(video_id) / "labels.toml"
 
-    # -- annotator staging ------------------------------------------------
+    def proposals_parquet(self, video_id: str) -> Path:
+        """A model's proposed positions for frames not labeled yet (original pixels)."""
+        return self.annotation_dir(video_id) / "proposals.parquet"
+
+    # -- annotator staging (earlier versions) -----------------------------
     #
-    # The external annotator only understands the legacy DLC shape, so `annotate`
-    # stages a `config.yaml` + `labeled-data/<video_id>/` view per video. The frames
-    # in it are symlinks into `frames/original/`; nothing in it is a source of truth
-    # except the `CollectedData_*` the annotator saves there until it is ingested.
+    # Before napari-freedlc could open a workspace, `annotate` staged a `config.yaml` +
+    # `labeled-data/<video_id>/` view per video, and the annotator saved its
+    # `CollectedData_*` (and the proposals, `machinelabels-iter0.h5`) there. A staging
+    # left by those versions is taken into the workspace once and set aside
+    # (:func:`.annotate.migrate_staging`); nothing writes here any more.
     STAGING_DIRNAME = ".annotate"
 
     def staging_dir(self, video_id: str) -> Path:

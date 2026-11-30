@@ -1,8 +1,9 @@
 """Frame extraction and the annotate orchestration (napari launch stubbed).
 
 The napari viewer needs Qt, which is not available here, so ``annotate_video`` takes an
-injectable ``_launch``; these tests substitute a fake that writes a CollectedData file
-the way napari would, exercising the whole extract -> stage -> ingest path around the GUI.
+injectable ``_launch``; these tests substitute a fake that saves ``labels.parquet`` in
+the annotation folder the way napari-freedlc does, exercising extract -> migrate any old
+staging -> open -> prune proposals around the GUI.
 Frame extraction itself is real (cv2), run on a tiny synthetic video.
 
 Run via ``tests/workspace/run_all.sh`` or directly.
@@ -141,46 +142,46 @@ def test_resolve_video_id_unknown():
             raise AssertionError("expected FileNotFoundError")
 
 
-# ------------------------------------------------------------- config + staging
-def test_synthesized_config_has_napari_keys():
-    with tempfile.TemporaryDirectory() as d:
-        proj = Project.create(Path(d) / "ws", task="reach", bodyparts=BODYPARTS,
-                              skeleton=[["snout", "paw"]], experimenters=["gravio"])
-        cfg = ann.synthesize_config(proj, scorer="gravio")
-        for key in ("Task", "scorer", "bodyparts", "multianimalbodyparts", "skeleton",
-                    "dotsize", "pcutoff", "colormap", "multianimalproject", "individuals"):
-            assert key in cfg
-        assert cfg["scorer"] == "gravio" and cfg["bodyparts"] == BODYPARTS
+# ------------------------------ full orchestration with napari stubbed out
+def _save_labels(annotation_dir: Path, long: pd.DataFrame) -> None:
+    """Save labels the way napari-freedlc does: labels.parquet in original pixels, and a labels.toml."""
+    from deeplabcut.workspace.annotations import write_labels_parquet
+    from deeplabcut.workspace.manifest import write_manifest
+    from deeplabcut.workspace.schema import LabelsRecord
+
+    write_labels_parquet(long, annotation_dir / "labels.parquet")
+    write_manifest(annotation_dir / "labels.toml",
+                   LabelsRecord(video_id=annotation_dir.name, space="original").to_dict())
 
 
-def test_staging_builds_dlc_layout():
+def _fake_napari_at(annotation_dir: Path, *, x: float, y: float) -> None:
+    """Stand in for the GUI: label every frame, every marker at (x, y), and save."""
+    images = sorted(p.name for p in (annotation_dir / "frames" / "original").glob("*.png"))
+    _save_labels(annotation_dir, pd.DataFrame([
+        {"image": name, "individual": "single", "bodypart": bp, "x": x, "y": y}
+        for name in images for bp in BODYPARTS]))
+
+
+def _fake_napari_that_labels(annotation_dir: Path) -> None:
+    images = sorted(p.name for p in (annotation_dir / "frames" / "original").glob("*.png"))
+    _save_labels(annotation_dir, pd.DataFrame([
+        {"image": name, "individual": "single", "bodypart": bp, "x": float(10 * i + j), "y": float(5 * i + j)}
+        for i, name in enumerate(images) for j, bp in enumerate(BODYPARTS)]))
+
+
+def test_annotate_opens_napari_on_the_video_folder_with_its_frames():
     with tempfile.TemporaryDirectory() as d:
         proj, vid = _project_with_video(Path(d))
-        frames = frames_mod.extract_frames(proj, vid, n=6, mode="uniform")
-        config_path, dataset_dir = ann.stage_annotation_project(proj, vid, frames, scorer="gravio")
-        assert config_path.name == "config.yaml"
-        assert dataset_dir == config_path.parent / "labeled-data" / vid
-        # frames appear as symlinks in the staging dataset dir
-        staged = sorted(dataset_dir.glob("*.png"))
-        assert len(staged) == 6 and all(p.is_symlink() for p in staged)
-        # config parent is the DLC "project root" napari will save into
-        assert (config_path.parent / "labeled-data" / vid).is_dir()
+        seen = {}
 
+        def launch(folder):
+            seen["folder"] = folder
+            seen["frames"] = sorted(p.name for p in (folder / "frames" / "original").glob("*.png"))
 
-# ------------------------------ full orchestration with napari stubbed out
-def _fake_napari_that_labels(config_path: Path, dataset_dir: Path):
-    """Stand in for the GUI: write a CollectedData_*.h5 the way napari would on save."""
-    scorer = "gravio"
-    images = sorted(p.name for p in dataset_dir.glob("*.png"))
-    rows = [("labeled-data", dataset_dir.name, name) for name in images]
-    index = pd.MultiIndex.from_tuples(rows)
-    cols = pd.MultiIndex.from_tuples(
-        [(scorer, bp, c) for bp in BODYPARTS for c in ("x", "y")],
-        names=["scorer", "bodyparts", "coords"],
-    )
-    data = np.arange(len(images) * len(BODYPARTS) * 2, dtype=float).reshape(len(images), -1)
-    df = pd.DataFrame(data, index=index, columns=cols)
-    df.to_hdf(dataset_dir / f"CollectedData_{scorer}.h5", key="df_with_missing", mode="w")
+        ann.annotate_video(proj, vid, n=6, _launch=launch)
+        assert seen["folder"] == proj.layout.annotation_dir(vid)
+        assert len(seen["frames"]) == 6                                 # extracted before napari opens
+        assert not (proj.root / ann.STAGING_DIRNAME).exists()           # nothing staged
 
 
 def test_annotate_video_full_loop_ingests_labels():
@@ -189,7 +190,7 @@ def test_annotate_video_full_loop_ingests_labels():
         returned = ann.annotate_video(proj, vid, n=8, _launch=_fake_napari_that_labels)
         assert returned == vid
         labels = proj.layout.labels_parquet(vid)
-        assert labels.is_file()                                   # labels landed in the workspace
+        assert labels.is_file()                                   # labels saved in the workspace
         df = pd.read_parquet(labels)
         assert set(df["bodypart"]) == set(BODYPARTS)
         assert (proj.layout.frames_dir(vid)).is_dir()
@@ -201,9 +202,9 @@ def test_annotate_video_no_labels_saved_is_graceful():
     with tempfile.TemporaryDirectory() as d:
         proj, vid = _project_with_video(Path(d))
         # a launch that saves nothing (user closed without labelling)
-        returned = ann.annotate_video(proj, vid, n=8, _launch=lambda c, ds: None)
+        returned = ann.annotate_video(proj, vid, n=8, _launch=lambda folder: None)
         assert returned == vid
-        assert not proj.layout.labels_parquet(vid).is_file()     # nothing ingested, no crash
+        assert not proj.layout.labels_parquet(vid).is_file()     # nothing saved, no crash
 
 
 def test_annotate_resolves_via_path_argument():
@@ -271,9 +272,9 @@ def test_annotate_stores_labels_in_the_pixels_they_were_drawn_in():
     with tempfile.TemporaryDirectory() as d:
         proj, vid = _project_with_pair(Path(d), orig=(160, 120), proc=(80, 30))
 
-        def fake_launch(config_path, dataset_dir):
+        def fake_launch(folder):
             # label every frame at a known ORIGINAL-space point, like napari would
-            _fake_napari_at(config_path, dataset_dir, x=100.0, y=80.0)
+            _fake_napari_at(folder, x=100.0, y=80.0)
 
         ann.annotate_video(proj, vid, n=5, _launch=fake_launch)
         df = pd.read_parquet(proj.layout.labels_parquet(vid))
@@ -286,22 +287,6 @@ def test_annotate_stores_labels_in_the_pixels_they_were_drawn_in():
         assert proj.labels_scale_to(vid, "processed") == (0.5, 0.25)   # 80/160, 30/120 -- x != y
         assert proj.labels_scale_to(vid, "original") == (1.0, 1.0)
         assert proj.label_frames_kind(vid) == "original"
-
-
-def _fake_napari_at(config_path: Path, dataset_dir: Path, *, x: float, y: float):
-    """Like _fake_napari_that_labels but places every marker at a fixed (x, y)."""
-    scorer = "labeler"
-    images = sorted(p.name for p in dataset_dir.glob("*.png"))
-    index = pd.MultiIndex.from_tuples([("labeled-data", dataset_dir.name, n) for n in images])
-    cols = pd.MultiIndex.from_tuples(
-        [(scorer, bp, c) for bp in BODYPARTS for c in ("x", "y")],
-        names=["scorer", "bodyparts", "coords"],
-    )
-    row = []
-    for _bp in BODYPARTS:
-        row += [x, y]
-    df = pd.DataFrame([row] * len(images), index=index, columns=cols)
-    df.to_hdf(dataset_dir / f"CollectedData_{scorer}.h5", key="df_with_missing", mode="w")
 
 
 # ---------------------------------------------- extract-frames --all (CLI)
@@ -481,7 +466,7 @@ def _self_link(path: Path) -> None:
 
 
 def test_annotate_leaves_frames_as_real_files():
-    """Regression: ingesting through the staging view replaced every frame with a self-link."""
+    """Regression: ingesting through the old staging view replaced every frame with a self-link."""
     with tempfile.TemporaryDirectory() as d:
         proj, vid = _project_with_video(Path(d))
         before = {p.name: _sha(p) for p in frames_mod.extract_frames(proj, vid, n=6)}
@@ -491,9 +476,6 @@ def test_annotate_leaves_frames_as_real_files():
             frames = sorted(proj.layout.frames_dir(vid, "original").glob("*.png"))
             assert {p.name: _sha(p) for p in frames} == before     # same files, same pixels
             assert not any(p.is_symlink() for p in frames)
-            staged = sorted(proj.layout.staging_dataset_dir(vid).glob("*.png"))
-            assert [p.name for p in staged] == sorted(before)
-            assert all(p.is_symlink() and p.is_file() for p in staged)   # links, none dangling
 
 
 def test_annotate_restores_frames_destroyed_by_self_links():
@@ -510,13 +492,13 @@ def test_annotate_restores_frames_destroyed_by_self_links():
 
         seen = {}
 
-        def reopen(config_path, dataset_dir):
-            seen["readable"] = sorted(p.name for p in dataset_dir.glob("*.png") if p.is_file())
-            seen["labels"] = ann.find_collected_data(dataset_dir)
+        def reopen(folder):
+            seen["readable"] = sorted(p.name for p in (folder / "frames" / "original").glob("*.png") if p.is_file())
+            seen["labels"] = (folder / "labels.parquet").is_file()
 
         ann.annotate_video(proj, vid, n=99, _launch=reopen)        # n ignored: selection is kept
         assert seen["readable"] == sorted(before)                  # the annotator sees every frame
-        assert seen["labels"] is not None                          # ...and the earlier labels
+        assert seen["labels"]                                      # ...and the earlier labels
         frames = sorted(proj.layout.frames_dir(vid, "original").glob("*.png"))
         assert {p.name: _sha(p) for p in frames} == before         # re-read from the same indices
         assert not any(p.is_symlink() for p in frames)
@@ -549,26 +531,6 @@ def test_extract_leaves_external_dangling_links_alone():
         frames[0].symlink_to(elsewhere)
         assert frames_mod.extract_frames(proj, vid, n=4) == frames[1:]
         assert frames[0].is_symlink() and not frames[0].exists()
-
-
-def test_staging_repairs_and_prunes_links():
-    with tempfile.TemporaryDirectory() as d:
-        proj, vid = _project_with_video(Path(d))
-        frames = frames_mod.extract_frames(proj, vid, n=6)
-        _, dataset_dir = ann.stage_annotation_project(proj, vid, frames, scorer="gravio")
-        saved = dataset_dir / "CollectedData_gravio.h5"
-        saved.write_bytes(b"labels")
-
-        dangling = dataset_dir / frames[0].name                    # a link that no longer resolves
-        dangling.unlink()
-        dangling.symlink_to(dataset_dir / "gone.png")
-        (dataset_dir / "img9999.png").symlink_to(dataset_dir / "gone.png")   # frame since dropped
-
-        ann.stage_annotation_project(proj, vid, frames, scorer="gravio")
-        staged = sorted(dataset_dir.glob("*.png"))
-        assert [p.name for p in staged] == [f.name for f in frames]
-        assert all(p.resolve() == f.resolve() for p, f in zip(staged, frames, strict=True))
-        assert saved.read_bytes() == b"labels"                     # saved labels are never pruned
 
 
 def test_processed_frames_backfilled_under_original_names():
@@ -791,7 +753,7 @@ def test_extract_from_run_adds_low_confidence_frames_to_both_sets():
         added = frames_mod.extracted_indices(proj, vid) - have
         assert len(added) == 3 and all(10 <= f < 20 for f in added), added
         assert f"{vid}: added 3 unsure (of {10 - len(have & set(range(10, 20)))}, showing 0)" in out
-        assert not proj.layout.staging_dataset_dir(vid).exists()               # --no-propose
+        assert not proj.layout.proposals_parquet(vid).exists()                 # --no-propose
         orig_dir, proc_dir = (proj.layout.frames_dir(vid, k) for k in ("original", "processed"))
         assert sorted(p.name for p in proc_dir.glob("*.png")) == sorted(p.name for p in orig_dir.glob("*.png"))
         assert _frame_sizes(proc_dir) == {(80, 60)} and _frame_sizes(orig_dir) == {(160, 120)}
@@ -890,8 +852,21 @@ def _labels_session(proj, vid):
     return labeled
 
 
-def test_extract_from_run_proposes_the_runs_positions_as_machine_labels():
-    from deeplabcut.workspace.annotations import collected_data_to_long_df, find_collected_data, read_collected_data
+def _accept(proj, vid, frames):
+    """Stand in for napari saving the proposals layer: merge those frames' proposals into the labels."""
+    from deeplabcut.workspace.annotations import read_proposals
+
+    def launch(folder):
+        labels = pd.read_parquet(folder / "labels.parquet")
+        proposed = read_proposals(proj, vid)
+        accepted = proposed[proposed["image"].isin(list(frames))].drop(columns="likelihood")
+        _save_labels(folder, pd.concat([labels, accepted], ignore_index=True))
+
+    return launch
+
+
+def test_extract_from_run_proposes_the_runs_positions():
+    from deeplabcut.workspace.annotations import read_proposals
 
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
@@ -904,21 +879,17 @@ def test_extract_from_run_proposes_the_runs_positions_as_machine_labels():
         likelihood[27] = (0.99, 0.98)                                       # the surest frame
         _analyze_run(proj, proj.video_media_files(vid, "processed")[0], likelihood)   # 80x60 px
         ws_root = str(d / "ws")
-        dataset = proj.layout.staging_dataset_dir(vid)
+        proposals = proj.layout.proposals_parquet(vid)
 
         code, out = _run(["extract", "--from-run", "latest", "--project", ws_root, "-n", "2", "--max-shown", "1"])
         assert code == 0, out
         # 15 is already extracted, so 9 frames qualify as unsure; 5, 25, 35 likewise leave 27 confident
         assert f"{vid}: added 1 unsure (of 9, showing 1) and 1 confident (of 27, showing 2)" in out
-        assert "proposed 3 marker(s) as machine labels" in out and "machinelabels-iter0" in out
-        machine = dataset / ann.MACHINE_LABELS
-        assert machine.is_file()
-        assert find_collected_data(dataset) is None                         # the labels are not touched
-        assert pd.read_parquet(proj.layout.labels_parquet(vid)).equals(labeled)
+        assert f"proposed 3 marker(s) -> {proposals}" in out and "proposals" in out
+        assert proposals.is_file()
+        assert pd.read_parquet(proj.layout.labels_parquet(vid)).equals(labeled)   # the labels are not touched
 
-        wide = read_collected_data(machine)
-        assert list(wide.columns.get_level_values("coords").unique()) == ["x", "y", "likelihood"]
-        long = collected_data_to_long_df(wide, likelihood=True).set_index(["image", "bodypart"])
+        long = read_proposals(proj, vid).set_index(["image", "bodypart"])
         assert set(long.index.get_level_values("image")) == {"img0012.png", "img0027.png"}
         assert long.loc[("img0027.png", "snout"), "x"] == (10 + 27) * 2     # processed -> original px
         assert long.loc[("img0027.png", "paw"), "y"] == 10.0
@@ -930,71 +901,107 @@ def test_extract_from_run_proposes_the_runs_positions_as_machine_labels():
         code, out = _run(["extract", "--from-run", "latest", "--project", ws_root, "-n", "2",
                           "--max-shown", "1", "--propose-all"])
         assert code == 0, out
-        assert machine.with_name(machine.name + ".bak").is_file()
-        long = collected_data_to_long_df(read_collected_data(machine), likelihood=True).set_index(
-            ["image", "bodypart"])
+        assert proposals.with_name(proposals.name + ".bak").is_file()
+        long = read_proposals(proj, vid).set_index(["image", "bodypart"])
         images = set(long.index.get_level_values("image"))
         new = sorted(images - {"img0012.png", "img0027.png"})
         assert len(images) == 4 and not long.loc[new, "x"].isna().any()
         assert np.isnan(long.loc[("img0012.png", "paw"), "x"])              # first pass left as it was
 
         # closing the annotator without accepting them changes nothing...
-        ann.annotate_video(proj, vid, _launch=lambda config, dataset_dir: None)
+        ann.annotate_video(proj, vid, _launch=lambda folder: None)
         assert set(pd.read_parquet(proj.layout.labels_parquet(vid))["image"]) == {"img0005.png"}
-        assert machine.is_file()
+        assert proposals.is_file()
 
-        # ...saving the machine layer (napari merges it into CollectedData) accepts them
-        def accept(config, dataset_dir, frames=("img0012.png", "img0027.png")):
-            from deeplabcut.workspace.annotations import long_df_to_collected_data, write_collected_data
-
-            gt = collected_data_to_long_df(read_collected_data(find_collected_data(dataset_dir)))
-            proposed = collected_data_to_long_df(read_collected_data(dataset_dir / ann.MACHINE_LABELS))
-            merged = pd.concat([gt, proposed[proposed["image"].isin(frames)]], ignore_index=True)
-            write_collected_data(long_df_to_collected_data(merged, proj, scorer="labeler", dataset=vid),
-                                 find_collected_data(dataset_dir))
-
-        ann.annotate_video(proj, vid, _launch=accept)
+        # ...accepting some merges them into the labels, and they leave the proposals
+        ann.annotate_video(proj, vid, _launch=_accept(proj, vid, ("img0012.png", "img0027.png")))
         assert set(pd.read_parquet(proj.layout.labels_parquet(vid))["image"]) == {
             "img0005.png", "img0012.png", "img0027.png"}
-        left = collected_data_to_long_df(read_collected_data(machine))
-        assert set(left["image"]) == set(new)                               # accepted frames dropped
+        assert set(read_proposals(proj, vid)["image"]) == set(new)
 
-        ann.annotate_video(proj, vid, _launch=lambda c, ds: accept(c, ds, frames=tuple(new)))
-        assert not machine.exists()                                         # nothing left to propose
+        ann.annotate_video(proj, vid, _launch=_accept(proj, vid, tuple(new)))
+        assert not proposals.exists()                                       # nothing left to propose
 
 
-def test_staging_restores_labels_the_annotator_has_no_copy_of():
-    """Opening napari on a staging without CollectedData must not lose labels.parquet."""
-    from deeplabcut.workspace.annotations import collected_data_to_long_df, find_collected_data, read_collected_data
+# ------------------------------------------- staging left by earlier versions
+def _old_staging(proj, vid, labels: pd.DataFrame | None, machine: pd.DataFrame | None) -> Path:
+    """The `.annotate/<vid>/` an earlier `fdlc annotate` built, with what napari saved there."""
+    from deeplabcut.workspace.annotations import long_df_to_collected_data, write_collected_data
+
+    dataset = proj.layout.staging_dataset_dir(vid)
+    dataset.mkdir(parents=True)
+    for frame in proj.layout.frames_dir(vid, "original").glob("*.png"):
+        (dataset / frame.name).symlink_to(frame)
+    (proj.layout.staging_dir(vid) / "config.yaml").write_text("scorer: labeler\n")
+    if labels is not None:
+        write_collected_data(long_df_to_collected_data(labels, proj, scorer="labeler", dataset=vid),
+                             dataset / "CollectedData_labeler.h5")
+    if machine is not None:
+        write_collected_data(long_df_to_collected_data(machine, proj, scorer="fdlc", dataset=vid, likelihood=True),
+                             dataset / ann.MACHINE_LABELS)
+    return dataset
+
+
+def test_labels_and_proposals_an_old_staging_holds_are_taken_in_once():
+    import os
+
+    from deeplabcut.workspace.annotations import read_proposals
 
     with tempfile.TemporaryDirectory() as d:
         proj, vid = _project_with_pair(Path(d), orig=(160, 120), proc=(80, 60))
+        frames_mod.extract_frames(proj, vid, n=4)                           # 5, 15, 25, 35
+        earlier = _labels_session(proj, vid)                                # img0005, ingested
+        saved = pd.concat([earlier, earlier.assign(image="img0015.png", x=earlier["x"] + 1)])  # not ingested
+        machine = pd.DataFrame({"image": ["img0015.png", "img0025.png"], "individual": "single",
+                                "bodypart": "snout", "x": [1.0, 2.0], "y": [3.0, 4.0], "likelihood": 0.7})
+        staging = _old_staging(proj, vid, saved, machine)
+        parquet = proj.layout.labels_parquet(vid)
+        os.utime(parquet, (1, 1))                                           # older than the staged save
+
+        seen = {}
+        ann.annotate_video(proj, vid, _launch=lambda folder: seen.update(labels=pd.read_parquet(
+            folder / "labels.parquet"), proposals=read_proposals(proj, vid)))
+        labeled = seen["labels"].dropna(subset=["x"]).set_index(["image", "bodypart"])
+        assert set(labeled.index.get_level_values("image")) == {"img0005.png", "img0015.png"}
+        assert labeled.loc[("img0015.png", "paw"), "x"] == 13.0             # what napari saved there
+        assert set(seen["proposals"]["image"]) == {"img0025.png"}           # img0015 is labeled now
+        assert proj.labels_record(vid).space == "original"
+
+        assert not proj.layout.staging_dir(vid).exists()
+        assert (staging.parent.parent.with_name(vid + ".migrated") / "labeled-data" / vid).is_dir()  # set aside
+        assert ann.migrate_staging(proj, vid) == []                         # taken in once
+
+
+def test_an_old_staging_does_not_replace_newer_workspace_labels():
+    with tempfile.TemporaryDirectory() as d:
+        proj, vid = _project_with_video(Path(d))
         frames_mod.extract_frames(proj, vid, n=4)
-        labeled = _labels_session(proj, vid)
-        dataset = proj.layout.staging_dataset_dir(vid)
-        assert not dataset.exists()                                         # e.g. a migrated project
+        stale = pd.DataFrame({"image": "img0005.png", "individual": "single", "bodypart": BODYPARTS,
+                              "x": [1.0, 2.0], "y": [3.0, 4.0]})
+        _old_staging(proj, vid, stale, None)
+        current = _labels_session(proj, vid)                                # saved after the staging
+        done = ann.migrate_staging(proj, vid)
+        assert len(done) == 1 and "set the old annotator staging aside" in done[0]
+        pd.testing.assert_frame_equal(pd.read_parquet(proj.layout.labels_parquet(vid)), current)
 
-        ann.annotate_video(proj, vid, _launch=lambda config, dataset_dir: None)
-        staged = find_collected_data(dataset)
-        assert staged is not None
-        long = collected_data_to_long_df(read_collected_data(staged)).set_index(["image", "bodypart"])
-        assert long.loc[("img0005.png", "paw"), "x"] == 12.0
-        assert pd.read_parquet(proj.layout.labels_parquet(vid))[["image", "bodypart", "x", "y"]].equals(
-            labeled[["image", "bodypart", "x", "y"]])
 
-        # labels stored in processed pixels by an older version come back in original pixels
-        from deeplabcut.workspace.annotations import write_labels_parquet
-        from deeplabcut.workspace.manifest import write_manifest
-        from deeplabcut.workspace.schema import LabelsRecord
+def test_annotate_needs_a_napari_freedlc_that_opens_workspace_folders():
+    import sys
 
-        staged.unlink()
-        write_labels_parquet(labeled.assign(x=labeled["x"] / 2, y=labeled["y"] / 2),
-                             proj.layout.labels_parquet(vid))
-        write_manifest(proj.layout.labels_toml(vid),
-                       LabelsRecord(video_id=vid, space="processed", scale_x=0.5, scale_y=0.5).to_dict())
-        ann.stage_annotation_project(proj, vid, frames_mod.extract_frames(proj, vid), scorer="labeler")
-        long = collected_data_to_long_df(read_collected_data(find_collected_data(dataset)))
-        assert long.set_index(["image", "bodypart"]).loc[("img0005.png", "paw"), "x"] == 12.0
+    key = "napari_deeplabcut.core.workspace_reader"
+    saved = sys.modules.get(key)
+    sys.modules[key] = None  # importing it fails, as with an older napari-freedlc (or none)
+    try:
+        ann.check_annotator()
+    except ImportError as err:
+        assert "napari-freedlc 0.4" in str(err)
+    else:
+        raise AssertionError("expected ImportError")
+    finally:
+        if saved is None:
+            del sys.modules[key]
+        else:
+            sys.modules[key] = saved
 
 
 if __name__ == "__main__":

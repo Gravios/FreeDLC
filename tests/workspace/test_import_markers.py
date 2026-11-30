@@ -18,8 +18,6 @@ import pandas as pd
 
 from deeplabcut.workspace import Project
 from deeplabcut.workspace import import_markers as im
-from deeplabcut.workspace.annotate import stage_annotation_project
-from deeplabcut.workspace.annotations import collected_data_to_long_df, find_collected_data, read_collected_data
 from deeplabcut.workspace.cli import main
 from deeplabcut.workspace.refine import match_video, run_poses
 
@@ -165,7 +163,7 @@ def test_frames_chosen():
 
 
 # ------------------------------------------------------------------ labels
-def test_import_labels_merges_with_the_annotators_copy():
+def test_import_labels_merges_with_the_labels():
     with tempfile.TemporaryDirectory() as d:
         proj, vid = _project(Path(d))
         long = im.check_markers(_long(), proj)
@@ -178,16 +176,12 @@ def test_import_labels_merges_with_the_annotators_copy():
         assert proj.labels_record(vid).space == "original"
         assert (proj.layout.frames_dir(vid, "processed") / "img0004.png").is_file()   # both frame sets
 
-        # the annotator's copy exists: it must get the new markers too (it replaces labels.parquet on close)
-        frames = sorted(proj.layout.frames_dir(vid, "original").glob("*.png"))
-        stage_annotation_project(proj, vid, frames, scorer="me")
         moved = long.assign(x=long.x + 5)
         s = im.import_labels(proj, moved, vid, "processed", [4, 12])
         assert s["kept"] == 3 and s["placed"] == 3                       # frame 4 kept, frame 12 new
-        staged = find_collected_data(proj.layout.staging_dataset_dir(vid))
-        staged_long = collected_data_to_long_df(read_collected_data(staged)).dropna(subset=["x"])
         labels = pd.read_parquet(proj.layout.labels_parquet(vid)).dropna(subset=["x"])
-        assert len(staged_long) == len(labels) == 9 and staged.with_name(staged.name + ".bak").is_file()
+        parquet = proj.layout.labels_parquet(vid)
+        assert len(labels) == 9 and parquet.with_name(parquet.name + ".bak").is_file()
         s = im.import_labels(proj, moved, vid, "processed", [4], overwrite=True)
         labels = pd.read_parquet(proj.layout.labels_parquet(vid))
         row = labels[(labels.image == "img0004.png") & (labels.bodypart == "paw_L")].iloc[0]
@@ -195,7 +189,7 @@ def test_import_labels_merges_with_the_annotators_copy():
 
         before = proj.layout.labels_parquet(vid).read_bytes()
         s = im.import_labels(proj, long, vid, "processed", [20], propose=True)
-        assert s["target"].endswith("machinelabels-iter0.h5") and s["placed"] == 3
+        assert s["target"] == str(proj.layout.proposals_parquet(vid)) and s["placed"] == 3
         assert proj.layout.labels_parquet(vid).read_bytes() == before            # proposals only
 
 

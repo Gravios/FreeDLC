@@ -17,9 +17,8 @@ import numpy as np
 import pandas as pd
 
 from deeplabcut import workspace as ws
-from deeplabcut.workspace import annotate as ann
 from deeplabcut.workspace import cli
-from deeplabcut.workspace.display import annotator_config, parse_display, video_style
+from deeplabcut.workspace.display import parse_display, video_style
 
 BODYPARTS = ["nose", "head", "tail"]
 SKELETON = [["nose", "head"], ["head", "tail"]]
@@ -89,19 +88,6 @@ def test_project_toml_keeps_and_checks_the_table():
         with contextlib.redirect_stdout(buf):
             code = cli.main(["info", str(proj.root)])
         assert code == 2 and "project.toml [display]:" in buf.getvalue()   # a message, not a traceback
-
-
-def test_the_annotator_config_carries_the_style():
-    with tempfile.TemporaryDirectory() as d:
-        proj = ws.Project.create(Path(d) / "ws", task="reach", bodyparts=BODYPARTS, skeleton=SKELETON)
-        plain = ann.synthesize_config(proj, scorer="me")
-        assert plain["colormap"] == ann.DEFAULT_COLORMAP and "bodypart_colors" not in plain
-        proj.config.display = dict(TABLE)
-        cfg = ann.synthesize_config(proj, scorer="me")
-        assert cfg["dotsize"] == 6 and cfg["colormap"] == "tab10"
-        assert cfg["bodypart_colors"] == {"nose": "#ff0000", "tail": "#00ff00"}
-        assert cfg["bodypart_sizes"] == {"nose": 10.0}
-        assert annotator_config(parse_display({})) == {}
 
 
 def test_video_style_matches_the_annotator():
