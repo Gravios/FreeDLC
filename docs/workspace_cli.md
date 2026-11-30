@@ -31,6 +31,7 @@ Installation is described in the [README](../README.md#install).
 | `videos <project>` | what is registered, labeled and extracted per video; `--register PATH...` pairs processed videos with their originals |
 | `extract [<video>] --project P` | frames to annotate; `--from-run` adds frames chosen from a model's results |
 | `annotate <video> --project P` | napari on the full-resolution frames |
+| `propose <video> --image NAME --project P` | the latest model's markers for that frame, to check in napari (napari's **Label frame with fdlc**) |
 | `purge --unlabeled-frames` / `--labeled-videos` | remove extracted frames with no marker placed, or the labeled videos of analyze runs |
 | `train <project>` | train a model on the labeled frames |
 | `models <project>` | the trained model bundles |
@@ -823,6 +824,28 @@ Every individual's markers count towards the total, so in a multi-animal
 project a frame in which one animal is seen well is not unsure even if another
 is missed. Proposed positions go to the project's individuals in the order the
 model numbers them.
+
+### The frame on screen: `propose`, and napari's Label frame with fdlc
+
+```bash
+fdlc propose session1 --image img0042.png --project ws
+fdlc propose session1 --frame 42 --frame 77 --project ws
+```
+
+Runs a trained model on extracted frames -- the project's latest, or `--model-id` --
+and writes its markers as proposals, as `extract --from-run` does (see "The proposed
+markers"), without needing an analyze run of the whole video. The model runs on the
+frame set it was trained on (the processed frames, by default), and its markers are
+scaled to original pixels. `--pcutoff` sets the likelihood a marker needs to be
+placed (default 0.6), `--all` places every marker. A frame that already holds labels
+is left alone: proposals are for frames not labeled yet.
+
+In napari, a workspace video's Keypoint controls have a **Label frame with fdlc**
+button. It runs `fdlc propose` on the frame on screen, in the background, and adds
+the markers to the video's proposals layer -- other frames' proposals, and edits to
+them not saved yet, are kept. Correct them, then save the proposals layer to accept
+them. The button needs FreeDLC installed: napari uses the `fdlc` on its `PATH`, or
+FreeDLC in its own Python environment.
 
 ## Markers from elsewhere: `import labels` and `import run`
 

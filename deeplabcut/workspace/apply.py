@@ -39,6 +39,7 @@ __all__ = [
     "SINGLE_INDIVIDUAL",
     "VIDEO_EXTENSIONS",
     "predictions_to_long_df",
+    "predictions_frame",
     "write_pose_parquet",
     "collect_videos",
     "apply_to_video",
@@ -432,7 +433,11 @@ def _infer_to_df(bundle, video, pose_runner, detector_runner, *, cropping, scale
     predictions = video_inference(
         video=source, pose_runner=pose_runner, detector_runner=detector_runner, cropping=cropping
     )
-    predictions = unscale_predictions(predictions, scale)
+    return predictions_frame(bundle, unscale_predictions(predictions, scale))
+
+
+def predictions_frame(bundle, predictions):
+    """A runner's per-image predictions as long-form poses, named by ``bundle``'s markers."""
     meta = bundle._read_pose_config().get("metadata", {})
     return predictions_to_long_df(
         predictions, bodyparts=bundle.card.bodyparts,

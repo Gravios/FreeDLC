@@ -594,6 +594,39 @@ def cmd_annotate(args) -> int:
     return 0
 
 
+def cmd_propose(args) -> int:
+    try:
+        project = _open_project(args.project)
+    except (FileNotFoundError, ValueError) as err:
+        print(err)
+        return 2
+    from .annotate import resolve_video_id
+    from .propose import propose_frames
+
+    try:
+        video_id = resolve_video_id(project, args.video)
+        summary = propose_frames(
+            project, video_id, images=args.images or (), frames=args.frames or (), model_id=args.model_id,
+            min_likelihood=0.0 if args.propose_all else args.pcutoff, device=args.device,
+        )
+    except (FileNotFoundError, ValueError, OSError) as err:
+        print(err)
+        return 2
+    except ImportError as err:  # torch, or pyarrow
+        print(f"cannot run the model: {err}")
+        return 2
+    if summary["labeled"]:
+        print(f"{video_id}: {', '.join(summary['labeled'])} already labeled; proposals are for unlabeled frames")
+    if summary["target"] is not None:
+        todo = [name for name in summary["frames"] if name not in summary["labeled"]]
+        line = (f"{video_id}: model {summary['model']} proposed {summary['placed']} marker(s) on "
+                f"{', '.join(todo)} -> {summary['target']}")
+        if not summary["placed"]:
+            line += f"; none reached the pcutoff {summary['min_likelihood']:g} (--all places every marker)"
+        print(line)
+    return 0
+
+
 def cmd_migrate(args) -> int:
     project = migrate_project(
         args.legacy_root,
@@ -1550,6 +1583,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=("uniform", "kmeans"), default="uniform",
                    help="frame-selection mode when extracting (default: uniform)")
     p.set_defaults(func=cmd_annotate)
+
+    p = sub.add_parser("propose", help="run a trained model on extracted frames and propose its markers "
+                                       "(napari's Label with fdlc)")
+    p.add_argument("video", help="registered video id, or a path whose name matches one")
+    p.add_argument("--project", default=None, help=PROJECT_HELP)
+    p.add_argument("--image", action="append", dest="images", metavar="NAME",
+                   help="an extracted frame, by file name (img0042.png); may be given more than once")
+    p.add_argument("--frame", action="append", dest="frames", type=int, metavar="N",
+                   help="an extracted frame, by frame number; may be given more than once")
+    p.add_argument("--model-id", dest="model_id", default=None,
+                   help="the model to run (default: the project's latest)")
+    p.add_argument("--pcutoff", type=float, default=None,
+                   help="likelihood a marker needs to be placed (default: 0.6, as labeled videos draw)")
+    p.add_argument("--all", action="store_true", dest="propose_all", help="place every marker, however unsure")
+    p.add_argument("--device", default=None, help="torch device (default: cuda when available, else cpu)")
+    p.set_defaults(func=cmd_propose)
 
     p = sub.add_parser("videos", help="list video ids with their registered videos, labels and frames")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)

@@ -1,0 +1,161 @@
+#
+# FreeDLC workspace layer
+#
+"""Propose markers for single frames by running a trained model on them (``fdlc propose``).
+
+``extract --from-run`` proposes the positions of an analyze run, so it needs a run on
+the whole video. This runs a model on just the frames asked for -- typically the one
+on screen in napari, which napari-freedlc's **Label with fdlc** button does -- and
+writes the positions as proposals, as ``extract --from-run`` does
+(:func:`~.refine.propose_labels`): ``proposals.parquet`` beside ``labels.parquet``,
+in original pixels and with their likelihoods, to be checked in napari and accepted
+by saving the proposals layer. Frames that already hold labels are skipped.
+
+The model runs on the frame set it was trained on (its card's ``frames``; for a
+model that does not say, the processed frames when the video has a processed
+counterpart, else the original frames), and the positions are scaled to original
+pixels. torch is imported only when a model is run (:func:`run_model`).
+"""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+__all__ = ["resolve_model", "model_frames_kind", "frame_numbers", "run_model", "propose_frames"]
+
+log = logging.getLogger(__name__)
+
+
+def resolve_model(project, model_id: str | None = None):
+    """The :class:`~.model_bundle.ModelBundle` ``model_id`` of ``project``, or its latest model.
+
+    Raises:
+        FileNotFoundError: if the project has no trained model, or not ``model_id``.
+    """
+    from .model_bundle import ModelBundle
+
+    if model_id is None:
+        models = project.models()
+        if not models:
+            raise FileNotFoundError(f"{project.root} has no trained model yet; train one with `fdlc train`")
+        model_id = models[-1]  # ids sort oldest first
+    return ModelBundle.from_project(project, model_id)
+
+
+def model_frames_kind(project, video_id: str, bundle) -> str:
+    """The frame set to run ``bundle`` on for ``video_id``: the one it was trained on."""
+    kind = getattr(bundle.card, "frames", None)
+    if kind in project.layout.VIDEO_KINDS:
+        return kind
+    return "processed" if project.has_video(video_id, "processed") else "original"
+
+
+def frame_numbers(images=(), frames=()) -> dict[str, int]:
+    """``{image name: frame number}`` for extracted frame names and frame numbers.
+
+    Raises:
+        ValueError: for a name that is not an extracted frame's (``img<number>.png``).
+    """
+    from .frames import frame_index
+
+    out = {}
+    for name in images:
+        name = Path(name).name
+        number = frame_index(name)
+        if number is None:
+            raise ValueError(f"{name!r} is not the name of an extracted frame (img<number>.png)")
+        out[name] = number
+    for number in frames:
+        out[f"img{int(number):04d}.png"] = int(number)
+    return out
+
+
+def run_model(bundle, paths, *, device: str | None = None):
+    """Run ``bundle`` on the images at ``paths``; return long-form poses, ``frame`` = position.
+
+    Needs torch. For a top-down model the detector runs first and its boxes go with
+    each image to the pose model, as for a video.
+    """
+    from .apply import _build_runners, predictions_frame
+
+    pose_runner, detector_runner = _build_runners(
+        bundle, snapshot="default", detector_snapshot="default", device=device, batch_size=1,
+        max_individuals=None,
+    )
+    images = [str(p) for p in paths]
+    if detector_runner is not None:
+        images = list(zip(images, detector_runner.inference(images=images), strict=True))
+    return predictions_frame(bundle, pose_runner.inference(images=images))
+
+
+def propose_frames(
+    project,
+    video_id: str,
+    *,
+    images=(),
+    frames=(),
+    model_id: str | None = None,
+    min_likelihood: float | None = None,
+    device: str | None = None,
+    _run=None,
+) -> dict:
+    """Run a model on some of ``video_id``'s extracted frames and propose its positions.
+
+    ``images`` names the frames (``img0042.png``) and ``frames`` gives their numbers;
+    they must be extracted already. A marker below ``min_likelihood`` (default: the
+    pcutoff labeled videos are drawn at) is left unplaced. ``_run`` is injected so the
+    orchestration can be tested without torch.
+
+    Returns a summary dict: ``model`` (id), ``frames`` (the names asked for),
+    ``labeled`` (of those, frames already labeled and skipped), ``placed`` (markers),
+    ``min_likelihood`` (the cutoff used), ``target`` (``proposals.parquet``, or None
+    when nothing was proposed).
+
+    Raises:
+        FileNotFoundError: for a frame that is not extracted, or no trained model.
+        ValueError: for a name that is not an extracted frame's.
+    """
+    from .annotate import labeled_frame_names, migrate_staging
+    from .frames import extract_frames
+    from .refine import DEFAULT_PCUTOFF, propose_labels
+
+    wanted = frame_numbers(images, frames)
+    if not wanted:
+        raise ValueError("name a frame to propose markers for (--image or --frame)")
+    originals = project.layout.frames_dir(video_id, "original")
+    missing = [name for name in wanted if not (originals / name).is_file()]
+    if missing:
+        raise FileNotFoundError(
+            f"{video_id}: {', '.join(missing)} not extracted; add frames with `fdlc extract` first"
+        )
+    migrate_staging(project, video_id)
+    bundle = resolve_model(project, model_id)
+    min_likelihood = DEFAULT_PCUTOFF if min_likelihood is None else min_likelihood
+    summary = {"model": bundle.card.model_id, "frames": sorted(wanted), "placed": 0, "target": None,
+               "min_likelihood": min_likelihood}
+    labeled = labeled_frame_names(project, video_id)
+    summary["labeled"] = sorted(set(wanted) & labeled)
+    todo = {name: number for name, number in wanted.items() if name not in labeled}
+    if not todo:
+        return summary
+
+    kind = model_frames_kind(project, video_id, bundle)
+    frames_dir = project.layout.frames_dir(video_id, kind)
+    if kind == "processed" and not all((frames_dir / name).is_file() for name in todo):
+        extract_frames(project, video_id)  # reads the processed frames of the extracted set
+    paths = [frames_dir / name for name in todo]
+    absent = [p.name for p in paths if not p.is_file()]
+    if absent:
+        raise FileNotFoundError(f"{video_id}: no {kind} frame {', '.join(absent)} for model {bundle.card.model_id}")
+
+    scale = (1.0, 1.0)
+    if kind == "processed":  # positions in processed pixels -> original pixels
+        sx, sy = project.annotation_scale(video_id)
+        scale = (1.0 / sx, 1.0 / sy)
+    log.info("%s: running model %s on %d %s frame(s)", video_id, bundle.card.model_id, len(paths), kind)
+    poses = (_run or run_model)(bundle, paths, device=device)
+    numbers = list(todo.values())
+    poses = poses.assign(frame=poses["frame"].map(lambda position: numbers[int(position)]))
+    target, placed = propose_labels(project, video_id, poses, todo, scale=scale, min_likelihood=min_likelihood)
+    summary.update(placed=placed, target=str(target))
+    return summary
