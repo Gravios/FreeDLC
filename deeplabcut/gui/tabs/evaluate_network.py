@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 
 import matplotlib.image as mpimg
-from matplotlib.backends.backend_qt5agg import (
+from matplotlib.backends.backend_qtagg import (
     FigureCanvasQTAgg as FigureCanvas,
 )
 from matplotlib.figure import Figure
@@ -86,14 +86,14 @@ class EvaluateNetwork(DefaultTab):
         self.edit_inferencecfg_btn.clicked.connect(self.open_inferencecfg_editor)
 
         if self.root.is_multianimal:
-            self.main_layout.addWidget(self.edit_inferencecfg_btn, alignment=Qt.AlignRight)
+            self.main_layout.addWidget(self.edit_inferencecfg_btn, alignment=Qt.AlignmentFlag.AlignRight)
 
-        self.main_layout.addWidget(self.ev_nw_button, alignment=Qt.AlignRight)
-        self.main_layout.addWidget(self.opt_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.ev_nw_button, alignment=Qt.AlignmentFlag.AlignRight)
+        self.main_layout.addWidget(self.opt_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.help_button = QtWidgets.QPushButton("Help")
         self.help_button.clicked.connect(self.show_help_dialog)
-        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self.root.engine_change.connect(self._on_engine_change)
         self._on_engine_change(self.root.engine)
@@ -103,13 +103,13 @@ class EvaluateNetwork(DefaultTab):
         layout = QtWidgets.QVBoxLayout()
         label = QtWidgets.QLabel(deeplabcut.evaluate_network.__doc__, self)
         scroll = QtWidgets.QScrollArea()
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidgetResizable(True)
         scroll.setWidget(label)
         layout.addWidget(scroll)
         dialog.setLayout(layout)
-        dialog.exec_()
+        dialog.exec()
 
     def _generate_layout_attributes(self, layout):
         opt_text = QtWidgets.QLabel("Shuffle")
@@ -150,27 +150,27 @@ class EvaluateNetwork(DefaultTab):
         self.bodyparts_list_widget = BodypartListWidget(root=self.root, parent=self)
         self.use_all_bodyparts = QtWidgets.QCheckBox("Compare all bodyparts")
         self.use_all_bodyparts.stateChanged.connect(self.update_bodypart_choice)
-        self.use_all_bodyparts.setCheckState(Qt.Checked)
+        self.use_all_bodyparts.setCheckState(Qt.CheckState.Checked)
 
         tmp_layout.addWidget(self.use_all_bodyparts)
         layout.addLayout(tmp_layout)
 
-        layout.addWidget(self.bodyparts_list_widget, alignment=Qt.AlignLeft)
+        layout.addWidget(self.bodyparts_list_widget, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def update_map_choice(self, state):
-        if Qt.CheckState(state) == Qt.Checked:
+        if Qt.CheckState(state) == Qt.CheckState.Checked:
             self.root.logger.info("Plot scoremaps ENABLED")
         else:
             self.root.logger.info("Plot predictions DISABLED")
 
     def update_plot_predictions(self, s):
-        if Qt.CheckState(s) == Qt.Checked:
+        if Qt.CheckState(s) == Qt.CheckState.Checked:
             self.root.logger.info("Plot predictions ENABLED")
         else:
             self.root.logger.info("Plot predictions DISABLED")
 
     def update_bodypart_choice(self, s):
-        if Qt.CheckState(s) == Qt.Checked:
+        if Qt.CheckState(s) == Qt.CheckState.Checked:
             self.bodyparts_list_widget.setEnabled(False)
             self.bodyparts_list_widget.hide()
             self.root.logger.info("Use all bodyparts")

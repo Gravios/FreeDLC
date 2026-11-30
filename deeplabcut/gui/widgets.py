@@ -14,8 +14,8 @@ from queue import Queue
 
 import napari
 import numpy as np
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qtagg import NavigationToolbar2QT
 from matplotlib.figure import Figure
 from matplotlib.widgets import Button, LassoSelector, RectangleSelector
 from PySide6 import QtCore, QtWidgets
@@ -67,7 +67,7 @@ class DragDropListView(QtWidgets.QListView):
         self.parent = parent
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
-        self.setDragDropMode(QtWidgets.QAbstractItemView.InternalMove)
+        self.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
         self.model = QStandardItemModel(self)
         self.setModel(self.model)
         self._default_style = self.styleSheet()
@@ -79,20 +79,20 @@ class DragDropListView(QtWidgets.QListView):
 
     @property
     def state(self):
-        tests = [item.checkState() == QtCore.Qt.Checked for item in self.items]
+        tests = [item.checkState() == QtCore.Qt.CheckState.Checked for item in self.items]
         n_checked = sum(tests)
         if all(tests):
-            state = QtCore.Qt.Checked
+            state = QtCore.Qt.CheckState.Checked
         elif any(tests):
-            state = QtCore.Qt.PartiallyChecked
+            state = QtCore.Qt.CheckState.PartiallyChecked
         else:
-            state = QtCore.Qt.Unchecked
+            state = QtCore.Qt.CheckState.Unchecked
         return state, n_checked
 
     def add_item(self, path):
         item = QStandardItem(path)
         item.setCheckable(True)
-        item.setCheckState(QtCore.Qt.Checked)
+        item.setCheckState(QtCore.Qt.CheckState.Checked)
         self.model.appendRow(item)
 
     def clear(self):
@@ -141,7 +141,7 @@ class ItemSelectionFrame(QtWidgets.QFrame):
     @property
     def selected_items(self):
         for item in self.fancy_list.items:
-            if item.checkState() == QtCore.Qt.Checked:
+            if item.checkState() == QtCore.Qt.CheckState.Checked:
                 yield item.text()
 
     def check_select_box(self):
@@ -157,7 +157,7 @@ class ItemSelectionFrame(QtWidgets.QFrame):
 
     def toggle_select(self, state):
         state = QtCore.Qt.CheckState(state)
-        if state == QtCore.Qt.PartiallyChecked:
+        if state == QtCore.Qt.CheckState.PartiallyChecked:
             return
         for item in self.fancy_list.items:
             if item.checkState() != state:
@@ -216,7 +216,7 @@ class ClickableLabel(QtWidgets.QLabel):
         self.signal.emit()
 
     def enterEvent(self, event):
-        self.setCursor(QCursor(QtCore.Qt.PointingHandCursor))
+        self.setCursor(QCursor(QtCore.Qt.CursorShape.PointingHandCursor))
         self.setStyleSheet(f"color: {self.color}")
 
     def leaveEvent(self, event):
@@ -247,7 +247,7 @@ class ItemCreator(QtWidgets.QDialog):
         key = self.field1.text()
         value = self.field2.text()
         item = QtWidgets.QTreeWidgetItem([key, value])
-        item.setFlags(item.flags() | QtCore.Qt.ItemIsEditable)
+        item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsEditable)
         self.created.emit(item)
         self.accept()
 
@@ -286,14 +286,14 @@ class DictViewer(QtWidgets.QWidget):
         self.parent = parent
         self.tree = QtWidgets.QTreeWidget()
         self.tree.setHeaderLabels(["Parameter", "Value"])
-        self.tree.header().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
-        self.tree.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
-        self.tree.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectItems)
+        self.tree.header().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
+        self.tree.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.tree.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectItems)
         self.tree.setAlternatingRowColors(True)
         self.tree.setSortingEnabled(False)
         self.tree.setHeaderHidden(False)
         self.tree.itemChanged.connect(self.edit_value)
-        self.tree.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.tree.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self.pop_context_menu)
 
         self.root = self.tree.invisibleRootItem()
@@ -312,7 +312,7 @@ class DictViewer(QtWidgets.QWidget):
         if not index.isValid():
             return
         menu = ContextMenu(self)
-        menu.exec_(self.tree.mapToGlobal(point))
+        menu.exec(self.tree.mapToGlobal(point))
 
     def get_position_in_parent(self, item):
         parent = item.parent() or self.root
@@ -422,7 +422,7 @@ class DictViewer(QtWidgets.QWidget):
             self.populate_tree(val, item)
         else:
             item = QtWidgets.QTreeWidgetItem([key, str(val)])
-            item.setFlags(item.flags() | QtCore.Qt.ItemIsEditable)
+            item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsEditable)
         tree_widget.addChild(item)
 
 
@@ -458,7 +458,7 @@ class ConfigEditor(QtWidgets.QDialog):
         vbox.addLayout(hbox)
 
     def keyPressEvent(self, e):
-        if e.key() == QtCore.Qt.Key_Escape:
+        if e.key() == QtCore.Qt.Key.Key_Escape:
             self.close()
 
     def accept(self):
@@ -527,7 +527,7 @@ class SkeletonBuilder(BaseSkeletonBuilder, QtWidgets.QDialog):
         QtWidgets.QDialog.__init__(self, parent)
         self._parent = parent
         self.setWindowTitle("Skeleton Builder")
-        self.setAttribute(Qt.WA_DeleteOnClose, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         BaseSkeletonBuilder.__init__(self, config_path)
 
     def build_ui(self):

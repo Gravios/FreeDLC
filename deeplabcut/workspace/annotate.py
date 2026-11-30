@@ -214,7 +214,7 @@ def launch_napari(config_path: Path, dataset_dir: Path) -> None:
 
     Isolated so it is the only part that needs Qt; imported lazily.
 
-    napari-freedlc is built and tested on PySide6, but qtpy -- through which napari
+    napari-freedlc is Qt 6 only (PySide6 or PyQt6), but qtpy -- through which napari
     picks a Qt binding -- prefers PyQt5 whenever that is installed, and some napari
     installs pull it in. ``QT_API`` is therefore set to ``pyside6`` unless it is set
     already.

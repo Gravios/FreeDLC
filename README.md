@@ -77,6 +77,9 @@ for, so re-installing `FreeDLC[gui]` keeps it; only an upgrade (`pip install -U`
 would swap in the newer PyPI release, and re-running the last install line puts
 the fork back. (An older napari-freedlc checkout reports `0.1.devN` and is still replaced;
 pull it and re-run that line.)
+The GUIs are Qt 6 only (PySide6): if napari reports PyQt5, see
+[the troubleshooting notes](docs/workspace_cli.md#napari-freedlc-needs-qt-6-pyside6-or-pyqt6-but-napari-is-running-on-pyqt5).
+On Linux with X11, Qt 6.5+ also needs `sudo apt install libxcb-cursor0`.
 `pip install -e "./FreeDLC[onnx]"` adds what `fdlc export` needs. `[all]`
 includes `[gui]` and may also move PySide6 back below 6.10. To re-install FreeDLC
 itself after pulling changes, leave the

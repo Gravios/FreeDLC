@@ -1271,14 +1271,20 @@ An older version that attached no log handler. Per-epoch numbers are still in
 
 Bugs in older versions of `fdlc train` and `fdlc evaluate`; update.
 
-### napari: `super-class __init__() of type KeypointControls was never called`
+### napari-freedlc: `needs Qt 6 (PySide6 or PyQt6), but napari is running on PyQt5`
 
-napari is running on PyQt5 (or PyQt6) instead of PySide6: when both are installed,
-qtpy, which napari uses to pick one, prefers PyQt5. `fdlc annotate` now asks for
-PySide6 (it sets `QT_API=pyside6` unless you have set it), and napari-freedlc no
-longer fails on PyQt. With older versions, `export QT_API=pyside6`, or remove the
-extra binding: `pip list | grep -i pyqt`, then `pip uninstall pyqt5 pyqt5-qt5
-pyqt5-sip`.
+napari-freedlc is Qt 6 only, and napari started on a Qt 5 binding: when several
+are installed, qtpy, through which napari picks one, prefers PyQt5 (still the
+default of `napari[all]`). `fdlc annotate` asks for PySide6 (it sets
+`QT_API=pyside6` unless you have set it). For napari started some other way,
+`export QT_API=pyside6`, or remove PyQt5: `pip uninstall pyqt5 pyqt5-qt5 pyqt5-sip`.
+(Older versions failed here with `super-class __init__() of type KeypointControls
+was never called`.)
+
+### Qt: `Could not load the Qt platform plugin "xcb"`
+
+Qt 6.5 and later need the `xcb-cursor` system library on Linux with X11 (also
+over SSH X forwarding): `sudo apt install libxcb-cursor0`.
 
 ### napari-freedlc fails to import with `cannot import name 'SYMBOL_TRANSLATION_INVERTED'`
 

@@ -31,7 +31,7 @@ class OpenProject(QtWidgets.QDialog):
         self.ok_button.clicked.connect(self.open_project)
 
         main_layout.addWidget(self.open_frame)
-        main_layout.addWidget(self.ok_button, alignment=QtCore.Qt.AlignRight)
+        main_layout.addWidget(self.ok_button, alignment=QtCore.Qt.AlignmentFlag.AlignRight)
 
     def layout_open(self):
         self.open_frame = QtWidgets.QFrame(self)
@@ -71,7 +71,7 @@ class OpenProject(QtWidgets.QDialog):
     def open_project(self):
         if self.config == "":
             msg = QtWidgets.QMessageBox()
-            msg.setIcon(QtWidgets.QMessageBox.Critical)
+            msg.setIcon(QtWidgets.QMessageBox.Icon.Critical)
             msg.setText("Please choose the config.yaml file to load the project")
 
             msg.setWindowTitle("Error")
@@ -79,8 +79,8 @@ class OpenProject(QtWidgets.QDialog):
             self.logo_dir = os.path.dirname(os.path.realpath("logo.png")) + os.path.sep
             self.logo = self.logo_dir + "/assets/logo.png"
             msg.setWindowIcon(QIcon(self.logo))
-            msg.setStandardButtons(QtWidgets.QMessageBox.Ok)
-            msg.exec_()
+            msg.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Ok)
+            msg.exec()
 
             self.loaded = False
         else:

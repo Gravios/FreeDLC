@@ -103,24 +103,24 @@ class ExtractFrames(DefaultTab):
 
         self.ok_button = QtWidgets.QPushButton("Extract Frames")
         self.ok_button.clicked.connect(self.extract_frames)
-        self.main_layout.addWidget(self.ok_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.ok_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.help_button = QtWidgets.QPushButton("Help")
         self.help_button.clicked.connect(self.show_help_dialog)
-        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def show_help_dialog(self):
         dialog = QtWidgets.QDialog(self)
         layout = QtWidgets.QVBoxLayout()
         label = QtWidgets.QLabel(extract_frames.__doc__, self)
         scroll = QtWidgets.QScrollArea()
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidgetResizable(True)
         scroll.setWidget(label)
         layout.addWidget(scroll)
         dialog.setLayout(layout)
-        dialog.exec_()
+        dialog.exec()
 
     def _generate_layout_attributes(self, layout):
         layout.setColumnMinimumWidth(1, 300)
@@ -259,11 +259,11 @@ class ExtractFrames(DefaultTab):
                 root_message = "successfully extracted frames"
 
         msg = QtWidgets.QMessageBox()
-        msg.setIcon(QtWidgets.QMessageBox.Information)
+        msg.setIcon(QtWidgets.QMessageBox.Icon.Information)
         msg.setText(message)
         msg.setWindowTitle("Info")
-        msg.setStandardButtons(QtWidgets.QMessageBox.Ok)
-        msg.exec_()
+        msg.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Ok)
+        msg.exec()
         self.root.writer.write(root_message)
 
     def _check_symlink(self, video_path: str | Path) -> Path:

@@ -203,7 +203,7 @@ class MainWindow(QMainWindow):
             if find_spec("tensorflow") is None:
                 err = ModuleNotFoundError("No module named 'tensorflow'")
                 msg = QtWidgets.QMessageBox()
-                msg.setIcon(QtWidgets.QMessageBox.Warning)
+                msg.setIcon(QtWidgets.QMessageBox.Icon.Warning)
                 msg.setText("Cannot use the TensorFlow engine.")
                 msg.setInformativeText(
                     f"Error `{err}`\nCannot use the TensorFlow engine as TensorFlow "
@@ -220,8 +220,8 @@ class MainWindow(QMainWindow):
                 logo_dir = os.path.dirname(os.path.realpath("logo.png")) + os.path.sep
                 logo = logo_dir + "/assets/logo.png"
                 msg.setWindowIcon(QIcon(logo))
-                msg.setStandardButtons(QtWidgets.QMessageBox.Ok)
-                msg.exec_()
+                msg.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Ok)
+                msg.exec()
 
         self._engine = e
         self.engine_change.emit(e)
@@ -364,7 +364,7 @@ class MainWindow(QMainWindow):
         self._update_process.finished.connect(self._on_update_process_finished)
         self._update_process.errorOccurred.connect(self._on_update_process_error)
         self._update_process.readyRead.connect(self._drain_update_process_output)
-        self._update_process.setProcessChannelMode(QtCore.QProcess.MergedChannels)
+        self._update_process.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
         self._update_process.start()
 
         self.logger.info("Starting update command: %s %s", program, " ".join(arguments))
@@ -374,7 +374,7 @@ class MainWindow(QMainWindow):
         if not packages:
             return
 
-        if self._update_process is not None and self._update_process.state() != QtCore.QProcess.NotRunning:
+        if self._update_process is not None and self._update_process.state() != QtCore.QProcess.ProcessState.NotRunning:
             return
 
         self._progress_bar.show()
@@ -443,12 +443,12 @@ class MainWindow(QMainWindow):
         backend = self._current_update_backend or "installer"
 
         error_strings = {
-            QtCore.QProcess.FailedToStart: f"The {backend} update process failed to start.",
-            QtCore.QProcess.Crashed: f"The {backend} update process crashed unexpectedly.",
-            QtCore.QProcess.Timedout: f"The {backend} update process timed out.",
-            QtCore.QProcess.WriteError: f"Could not write to the {backend} update process.",
-            QtCore.QProcess.ReadError: f"Could not read from the {backend} update process.",
-            QtCore.QProcess.UnknownError: f"An unknown {backend} update error occurred.",
+            QtCore.QProcess.ProcessError.FailedToStart: f"The {backend} update process failed to start.",
+            QtCore.QProcess.ProcessError.Crashed: f"The {backend} update process crashed unexpectedly.",
+            QtCore.QProcess.ProcessError.Timedout: f"The {backend} update process timed out.",
+            QtCore.QProcess.ProcessError.WriteError: f"Could not write to the {backend} update process.",
+            QtCore.QProcess.ProcessError.ReadError: f"Could not read from the {backend} update process.",
+            QtCore.QProcess.ProcessError.UnknownError: f"An unknown {backend} update error occurred.",
         }
 
         if process is not None:
@@ -492,7 +492,7 @@ class MainWindow(QMainWindow):
         output = "".join(self._update_process_output).strip()
         backend = self._current_update_backend or "installer"
 
-        if exit_status == QtCore.QProcess.NormalExit and exit_code == 0:
+        if exit_status == QtCore.QProcess.ExitStatus.NormalExit and exit_code == 0:
             QtWidgets.QMessageBox.information(
                 self,
                 "Update complete",
@@ -570,11 +570,11 @@ class MainWindow(QMainWindow):
             packages.append("napari-deeplabcut")
 
         msg = QtWidgets.QMessageBox(self)
-        msg.setIcon(QtWidgets.QMessageBox.Information)
+        msg.setIcon(QtWidgets.QMessageBox.Icon.Information)
         msg.setText("\n".join(parts))
 
-        update_btn = msg.addButton("Update", QtWidgets.QMessageBox.AcceptRole)
-        msg.addButton("Skip", QtWidgets.QMessageBox.RejectRole)
+        update_btn = msg.addButton("Update", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        msg.addButton("Skip", QtWidgets.QMessageBox.ButtonRole.RejectRole)
         msg.setDefaultButton(update_btn)
         msg.exec()
 
@@ -606,7 +606,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("DeepLabCut")
 
         palette = QtGui.QPalette()
-        palette.setColor(QtGui.QPalette.Window, QtGui.QColor("#ffffff"))
+        palette.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor("#ffffff"))
         self.setPalette(palette)
 
         icon = os.path.join(BASE_DIR, "assets", "logo.png")
@@ -619,9 +619,9 @@ class MainWindow(QMainWindow):
         )
         self.setMinimumSize(DEFAULT_MINIMUM_WIDTH, DEFAULT_MINIMUM_HEIGHT)
         self.setMaximumSize(self.screen_width, self.screen_height)
-        self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
-        self.setWindowFlag(Qt.WindowMinimizeButtonHint, True)
-        self.setWindowFlag(Qt.WindowCloseButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, True)
 
         self.status_bar = self.statusBar()
         self.status_bar.setObjectName("Status Bar")
@@ -629,7 +629,7 @@ class MainWindow(QMainWindow):
 
     def _generate_welcome_page(self):
         self.layout = QtWidgets.QVBoxLayout()
-        self.layout.setAlignment(Qt.AlignCenter | Qt.AlignTop)
+        self.layout.setAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignTop)
         self.layout.setSpacing(30)
 
         title = components._create_label_widget(
@@ -637,15 +637,15 @@ class MainWindow(QMainWindow):
             "font:bold; font-size:18px;",
             margins=(0, 30, 0, 0),
         )
-        title.setAlignment(Qt.AlignCenter)
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.layout.addWidget(title)
 
         image_widget = QtWidgets.QLabel(self)
-        image_widget.setAlignment(Qt.AlignCenter)
+        image_widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
         image_widget.setContentsMargins(0, 0, 0, 0)
         logo = os.path.join(BASE_DIR, "assets", "logo_transparent.png")
         pixmap = QtGui.QPixmap(logo)
-        image_widget.setPixmap(pixmap.scaledToHeight(400, QtCore.Qt.SmoothTransformation))
+        image_widget.setPixmap(pixmap.scaledToHeight(400, QtCore.Qt.TransformationMode.SmoothTransformation))
         self.layout.addWidget(image_widget)
         description = (
             "DeepLabCut™ is an open source tool for markerless pose estimation of "
@@ -661,11 +661,11 @@ class MainWindow(QMainWindow):
         )
         label.setMinimumWidth(400)
         label.setWordWrap(True)
-        label.setAlignment(Qt.AlignCenter)
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.layout.addWidget(label)
 
         self.layout_buttons = QtWidgets.QHBoxLayout()
-        self.layout_buttons.setAlignment(Qt.AlignCenter | Qt.AlignCenter)
+        self.layout_buttons.setAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignCenter)
         self.create_project_button = QtWidgets.QPushButton("Create New Project")
         self.create_project_button.setFixedWidth(200)
         self.create_project_button.clicked.connect(self._create_project)
@@ -880,7 +880,7 @@ class MainWindow(QMainWindow):
         print(f'Project "{self.cfg["Task"]}" successfully loaded.')
 
     def darkmode(self):
-        dark_stylesheet = qdarkstyle.load_stylesheet_pyside2()
+        dark_stylesheet = qdarkstyle.load_stylesheet(qt_api="pyside6")
         self.app.setStyleSheet(dark_stylesheet)
 
         names = ["new_project2.png", "open2.png", "help2.png"]
@@ -997,10 +997,10 @@ class MainWindow(QMainWindow):
             self,
             "Quit",
             "Are you sure you want to quit?",
-            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.Cancel,
-            QtWidgets.QMessageBox.Cancel,
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel,
+            QtWidgets.QMessageBox.StandardButton.Cancel,
         )
-        if answer == QtWidgets.QMessageBox.Yes:
+        if answer == QtWidgets.QMessageBox.StandardButton.Yes:
             self._closing = True
             self.receiver.terminate()
 
@@ -1010,7 +1010,10 @@ class MainWindow(QMainWindow):
             if self._updater is not None:
                 self._updater.cancel()
 
-            if self._update_process is not None and self._update_process.state() != QtCore.QProcess.NotRunning:
+            running = self._update_process is not None and (
+                self._update_process.state() != QtCore.QProcess.ProcessState.NotRunning
+            )
+            if running:
                 self._update_process.kill()
                 self._update_process.waitForFinished(1000)
 

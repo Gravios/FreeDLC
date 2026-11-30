@@ -38,7 +38,7 @@ def _create_horizontal_layout(
     alignment=None, spacing: int = 20, margins: tuple = (20, 0, 0, 0)
 ) -> QtWidgets.QHBoxLayout():
     layout = QtWidgets.QHBoxLayout()
-    layout.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+    layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
     layout.setSpacing(spacing)
     layout.setContentsMargins(*margins)
 
@@ -49,7 +49,7 @@ def _create_vertical_layout(
     alignment=None, spacing: int = 20, margins: tuple = (20, 0, 0, 0)
 ) -> QtWidgets.QVBoxLayout():
     layout = QtWidgets.QVBoxLayout()
-    layout.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+    layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
     layout.setSpacing(spacing)
     layout.setContentsMargins(*margins)
 
@@ -62,7 +62,7 @@ def _create_grid_layout(
     margins: tuple = None,
 ) -> QtWidgets.QGridLayout:
     layout = QtWidgets.QGridLayout()
-    layout.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+    layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
     layout.setSpacing(spacing)
     if margins:
         layout.setContentsMargins(*margins)
@@ -135,7 +135,7 @@ class BodypartListWidget(QtWidgets.QListWidget):
         self.hide()
 
         self.addItems(self.root.all_bodyparts)
-        self.setSelectionMode(QtWidgets.QAbstractItemView.MultiSelection)
+        self.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.MultiSelection)
 
         self.itemSelectionChanged.connect(self.update_selected_bodyparts)
 
@@ -198,7 +198,7 @@ class VideoSelectionWidget(QtWidgets.QWidget):
             layout.addWidget(self.videotype_widget)
         layout.addWidget(self.select_video_button)
         layout.addWidget(self.selected_videos_text)
-        layout.addWidget(self.clear_videos, alignment=Qt.AlignRight)
+        layout.addWidget(self.clear_videos, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.setLayout(layout)
 
@@ -409,7 +409,7 @@ class SnapshotSelectionWidget(QtWidgets.QWidget):
 
         layout.addWidget(self.select_snapshot_button)
         layout.addWidget(self.selected_snapshot_text)
-        layout.addWidget(self.clear_snapshot_button, alignment=Qt.AlignRight)
+        layout.addWidget(self.clear_snapshot_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.setLayout(layout)
 
@@ -521,7 +521,7 @@ class ConditionsSelectionWidget(QtWidgets.QWidget):
                         "used as conditions because it is not a Bottom-Up model."
                     ),
                 )
-                msg.exec_()
+                msg.exec()
                 selected_conditions = None
 
         # When Canceling a file selection, Qt returns an empty string as selected file
@@ -575,7 +575,7 @@ class DefaultTab(QtWidgets.QWidget):
         self.h1_description = h1_description
 
         self.main_layout = QtWidgets.QVBoxLayout()
-        self.main_layout.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.main_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.setLayout(self.main_layout)
 
         self._init_default_layout()
@@ -586,8 +586,8 @@ class DefaultTab(QtWidgets.QWidget):
 
         # Add separating line
         self.separator = QtWidgets.QFrame()
-        self.separator.setFrameShape(QtWidgets.QFrame.HLine)
-        self.separator.setFrameShadow(QtWidgets.QFrame.Raised)
+        self.separator.setFrameShape(QtWidgets.QFrame.Shape.HLine)
+        self.separator.setFrameShadow(QtWidgets.QFrame.Shadow.Raised)
         self.separator.setLineWidth(0)
         self.separator.setMidLineWidth(1)
         policy = QtWidgets.QSizePolicy()
@@ -666,7 +666,7 @@ class BrowseFilesButton(QtWidgets.QPushButton):
 
 def _create_message_box(text, info_text):
     msg = QtWidgets.QMessageBox()
-    msg.setIcon(QtWidgets.QMessageBox.Information)
+    msg.setIcon(QtWidgets.QMessageBox.Icon.Information)
     msg.setText(text)
     msg.setInformativeText(info_text)
 
@@ -675,13 +675,13 @@ def _create_message_box(text, info_text):
     logo_dir = os.path.dirname(os.path.realpath("logo.png")) + os.path.sep
     logo = logo_dir + "/assets/logo.png"
     msg.setWindowIcon(QIcon(logo))
-    msg.setStandardButtons(QtWidgets.QMessageBox.Ok)
+    msg.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Ok)
     return msg
 
 
 def _create_confirmation_box(title, description):
     msg = QtWidgets.QMessageBox()
-    msg.setIcon(QtWidgets.QMessageBox.Information)
+    msg.setIcon(QtWidgets.QMessageBox.Icon.Information)
     msg.setText(title)
     msg.setInformativeText(description)
 
@@ -690,7 +690,7 @@ def _create_confirmation_box(title, description):
     logo_dir = os.path.dirname(os.path.realpath("logo.png")) + os.path.sep
     logo = logo_dir + "/assets/logo.png"
     msg.setWindowIcon(QIcon(logo))
-    msg.setStandardButtons(QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
+    msg.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No)
     return msg
 
 

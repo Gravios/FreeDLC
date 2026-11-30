@@ -98,30 +98,30 @@ class AnalyzeVideos(DefaultTab):
         self.edit_config_file_btn = QtWidgets.QPushButton("Edit config.yaml")
         self.edit_config_file_btn.clicked.connect(self.edit_config_file)
 
-        self.main_layout.addWidget(self.analyze_videos_btn, alignment=Qt.AlignRight)
-        self.main_layout.addWidget(self.edit_config_file_btn, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.analyze_videos_btn, alignment=Qt.AlignmentFlag.AlignRight)
+        self.main_layout.addWidget(self.edit_config_file_btn, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.help_button = QtWidgets.QPushButton("Help")
         self.help_button.clicked.connect(self.show_help_dialog)
-        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def show_help_dialog(self):
         dialog = QtWidgets.QDialog(self)
         layout = QtWidgets.QVBoxLayout()
         label = QtWidgets.QLabel(deeplabcut.analyze_videos.__doc__, self)
         scroll = QtWidgets.QScrollArea()
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidgetResizable(True)
         scroll.setWidget(label)
         layout.addWidget(scroll)
         dialog.setLayout(layout)
-        dialog.exec_()
+        dialog.exec()
 
     def _generate_layout_single_animal(self, layout):
         # Dynamic bodypart cropping
         self.crop_bodyparts = QtWidgets.QCheckBox("Dynamically crop bodyparts")
-        self.crop_bodyparts.setCheckState(Qt.Unchecked)
+        self.crop_bodyparts.setCheckState(Qt.CheckState.Unchecked)
         self.crop_bodyparts.stateChanged.connect(self.update_crop_choice)
 
         self.dynamic_cropping = False
@@ -132,28 +132,28 @@ class AnalyzeVideos(DefaultTab):
 
         # Save results as csv
         self.save_as_csv = QtWidgets.QCheckBox("Save result(s) as csv")
-        self.save_as_csv.setCheckState(Qt.Unchecked)
+        self.save_as_csv.setCheckState(Qt.CheckState.Unchecked)
         self.save_as_csv.stateChanged.connect(self.update_csv_choice)
 
         tmp_layout.addWidget(self.save_as_csv)
 
         # Filter predictions
         self.filter_predictions = QtWidgets.QCheckBox("Filter predictions")
-        self.filter_predictions.setCheckState(Qt.Unchecked)
+        self.filter_predictions.setCheckState(Qt.CheckState.Unchecked)
         self.filter_predictions.stateChanged.connect(self.update_filter_choice)
 
         tmp_layout.addWidget(self.filter_predictions)
 
         # Plot Trajectories
         self.plot_trajectories = QtWidgets.QCheckBox("Plot trajectories")
-        self.plot_trajectories.setCheckState(Qt.Unchecked)
+        self.plot_trajectories.setCheckState(Qt.CheckState.Unchecked)
         self.plot_trajectories.stateChanged.connect(self.update_plot_trajectory_choice)
 
         tmp_layout.addWidget(self.plot_trajectories)
 
         # Show trajectory plots
         self.show_trajectory_plots = QtWidgets.QCheckBox("Show trajectory plots")
-        self.show_trajectory_plots.setCheckState(Qt.Unchecked)
+        self.show_trajectory_plots.setCheckState(Qt.CheckState.Unchecked)
         self.show_trajectory_plots.setEnabled(False)
         self.show_trajectory_plots.stateChanged.connect(self.update_showfigs_choice)
 
@@ -162,7 +162,7 @@ class AnalyzeVideos(DefaultTab):
         layout.addLayout(tmp_layout)
 
         self.bodyparts_list_widget = BodypartListWidget(root=self.root, parent=self)
-        layout.addWidget(self.bodyparts_list_widget, Qt.AlignLeft)
+        layout.addWidget(self.bodyparts_list_widget, Qt.AlignmentFlag.AlignLeft)
 
     def _generate_layout_attributes(self, layout):
         # Shuffle
@@ -194,53 +194,53 @@ class AnalyzeVideos(DefaultTab):
         # tmp_layout = QtWidgets.QGridLayout()
 
         self.calibrate_assembly_checkbox = QtWidgets.QCheckBox("Calibrate assembly")
-        self.calibrate_assembly_checkbox.setCheckState(Qt.Unchecked)
+        self.calibrate_assembly_checkbox.setCheckState(Qt.CheckState.Unchecked)
         self.calibrate_assembly_checkbox.stateChanged.connect(self.update_calibrate_assembly)
         tmp_layout.addWidget(self.calibrate_assembly_checkbox, 0, 2)
 
         self.assemble_with_ID_only_checkbox = QtWidgets.QCheckBox("Assemble with ID only")
-        self.assemble_with_ID_only_checkbox.setCheckState(Qt.Unchecked)
+        self.assemble_with_ID_only_checkbox.setCheckState(Qt.CheckState.Unchecked)
         self.assemble_with_ID_only_checkbox.stateChanged.connect(self.update_assemble_with_ID_only)
         tmp_layout.addWidget(self.assemble_with_ID_only_checkbox, 0, 3)
 
         self.create_detections_video_checkbox = QtWidgets.QCheckBox("Create video with all detections")
-        self.create_detections_video_checkbox.setCheckState(Qt.Unchecked)
+        self.create_detections_video_checkbox.setCheckState(Qt.CheckState.Unchecked)
         self.create_detections_video_checkbox.stateChanged.connect(self.update_create_video_detections)
         tmp_layout.addWidget(self.create_detections_video_checkbox, 0, 4)
 
         layout.addLayout(tmp_layout)
 
     def update_create_video_detections(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Create video with all detections {s}")
 
     def update_assemble_with_ID_only(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Assembly with ID only {s}")
 
     def update_calibrate_assembly(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Assembly calibration {s}")
 
     def update_tracker_type(self, method):
         self.root.logger.info(f"Using {method.upper()} tracker")
 
     def update_csv_choice(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Save results as CSV {s}")
 
     def update_filter_choice(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Filtering predictions {s}")
 
     def update_showfigs_choice(self, state):
-        if Qt.CheckState(state) == Qt.Checked:
+        if Qt.CheckState(state) == Qt.CheckState.Checked:
             self.root.logger.info("Plots will show as pop ups.")
         else:
             self.root.logger.info("Plots will not show up.")
 
     def update_crop_choice(self, state):
-        if Qt.CheckState(state) == Qt.Checked:
+        if Qt.CheckState(state) == Qt.CheckState.Checked:
             self.root.logger.info("Dynamic bodypart cropping ENABLED.")
             self.dynamic_cropping = True
         else:
@@ -248,7 +248,7 @@ class AnalyzeVideos(DefaultTab):
             self.dynamic_cropping = False
 
     def update_plot_trajectory_choice(self, state):
-        if Qt.CheckState(state) == Qt.Checked:
+        if Qt.CheckState(state) == Qt.CheckState.Checked:
             self.bodyparts_list_widget.refresh()
             self.bodyparts_list_widget.show()
             self.bodyparts_list_widget.setEnabled(True)
@@ -259,7 +259,7 @@ class AnalyzeVideos(DefaultTab):
             self.bodyparts_list_widget.hide()
             self.bodyparts_list_widget.setEnabled(False)
             self.show_trajectory_plots.setEnabled(False)
-            self.show_trajectory_plots.setCheckState(Qt.Unchecked)
+            self.show_trajectory_plots.setCheckState(Qt.CheckState.Unchecked)
             self.root.logger.info("Plot trajectories DISABLED.")
 
     def edit_config_file(self):

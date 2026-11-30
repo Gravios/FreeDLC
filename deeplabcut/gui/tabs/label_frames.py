@@ -111,19 +111,19 @@ class LabelFrames(DefaultTab):
         self.check_labels_btn.clicked.connect(self.check_labels)
         self.build_skeleton_btn = QtWidgets.QPushButton("Build skeleton")
         self.build_skeleton_btn.clicked.connect(self.build_skeleton)
-        self.main_layout.addWidget(self.label_frames_btn, alignment=Qt.AlignLeft)
-        self.main_layout.addWidget(self.check_labels_btn, alignment=Qt.AlignLeft)
-        self.main_layout.addWidget(self.build_skeleton_btn, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.label_frames_btn, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.main_layout.addWidget(self.check_labels_btn, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.main_layout.addWidget(self.build_skeleton_btn, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def log_color_by_option(self, choice):
         self.root.logger.info(f"Labeled images will by colored by {choice.upper()}")
 
     def label_frames(self):
         dialog = QtWidgets.QFileDialog(self)
-        dialog.setFileMode(QtWidgets.QFileDialog.Directory)
-        dialog.setViewMode(QtWidgets.QFileDialog.Detail)
+        dialog.setFileMode(QtWidgets.QFileDialog.FileMode.Directory)
+        dialog.setViewMode(QtWidgets.QFileDialog.ViewMode.Detail)
         dialog.setDirectory(os.path.join(os.path.dirname(self.root.config), "labeled-data"))
-        if dialog.exec_():
+        if dialog.exec():
             folder = dialog.selectedFiles()[0]
             has_h5 = False
             for file in os.listdir(folder):

@@ -135,12 +135,12 @@ class DebugTextDialog(QDialog):
         layout = QVBoxLayout(self)
 
         self._hint_label = QLabel(initial_hint, self)
-        self._hint_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._hint_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self._hint_label)
 
         self._text_edit = QPlainTextEdit(self)
         self._text_edit.setReadOnly(True)
-        self._text_edit.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self._text_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
 
         # Use a fixed-width system font for logs / reports
         font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
@@ -151,7 +151,7 @@ class DebugTextDialog(QDialog):
         button_row = QHBoxLayout()
 
         self._status_label = QLabel("", self)
-        self._status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         button_row.addWidget(self._status_label, stretch=1)
 
         self._refresh_btn = QPushButton("Refresh", self)
@@ -176,7 +176,7 @@ class DebugTextDialog(QDialog):
 
     def refresh_text(self) -> None:
         try:
-            QApplication.setOverrideCursor(Qt.WaitCursor)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             text = self._text_provider()
         except Exception as exc:
             text = f"[debug-dialog] failed to build debug text\n\n{exc!r}"

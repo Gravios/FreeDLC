@@ -46,22 +46,22 @@ class VideoEditor(DefaultTab):
         self.down_button = QtWidgets.QPushButton("Downsample")
         self.down_button.setMinimumWidth(150)
         self.down_button.clicked.connect(self.downsample_videos)
-        self.main_layout.addWidget(self.down_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.down_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.rotate_button = QtWidgets.QPushButton("Rotate")
         self.rotate_button.setMinimumWidth(150)
         self.rotate_button.clicked.connect(self.rotate_videos)
-        self.main_layout.addWidget(self.rotate_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.rotate_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.trim_button = QtWidgets.QPushButton("Trim")
         self.trim_button.setMinimumWidth(150)
         self.trim_button.clicked.connect(self.trim_videos)
-        self.main_layout.addWidget(self.trim_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.trim_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.crop_button = QtWidgets.QPushButton("Crop")
         self.crop_button.setMinimumWidth(150)
         self.crop_button.clicked.connect(self.crop_videos)
-        self.main_layout.addWidget(self.crop_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.crop_button, alignment=Qt.AlignmentFlag.AlignRight)
 
     def _generate_layout_attributes(self, layout):
         videoheight_label = QtWidgets.QLabel("Video height (aspect ratio fixed)")

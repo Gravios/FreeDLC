@@ -47,24 +47,24 @@ class UnsupervizedIdTracking(DefaultTab):
         self.run_transformer_button = QtWidgets.QPushButton("Run transformer")
         self.run_transformer_button.clicked.connect(self.run_transformer)
 
-        self.main_layout.addWidget(self.run_transformer_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.run_transformer_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.help_button = QtWidgets.QPushButton("Help")
         self.help_button.clicked.connect(self.show_help_dialog)
-        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def show_help_dialog(self):
         dialog = QtWidgets.QDialog(self)
         layout = QtWidgets.QVBoxLayout()
         label = QtWidgets.QLabel(deeplabcut.transformer_reID.__doc__, self)
         scroll = QtWidgets.QScrollArea()
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidgetResizable(True)
         scroll.setWidget(label)
         layout.addWidget(scroll)
         dialog.setLayout(layout)
-        dialog.exec_()
+        dialog.exec()
 
     def _generate_layout_attributes(self, layout):
         # Shuffle

@@ -94,10 +94,10 @@ class ModelZoo(DefaultTab):
 
         self.home_button = QtWidgets.QPushButton("Return to Welcome page")
         self.home_button.clicked.connect(self.root._generate_welcome_page)
-        self.main_layout.addWidget(self.home_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.home_button, alignment=Qt.AlignmentFlag.AlignLeft)
         self.help_button = QtWidgets.QPushButton("Help")
         self.help_button.clicked.connect(self.show_help_dialog)
-        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self.go_to_button = QtWidgets.QPushButton("Read Documentation")
         # go to url
@@ -108,7 +108,7 @@ class ModelZoo(DefaultTab):
                 "https://deeplabcut.github.io/DeepLabCut/docs/ModelZoo.html#about-the-superanimal-models"
             )
         )
-        self.main_layout.addWidget(self.go_to_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.go_to_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
         # Add the Run button layout
         self.main_layout.addLayout(button_layout)
@@ -214,7 +214,7 @@ class ModelZoo(DefaultTab):
         self.loc_line.setReadOnly(True)
         action = self.loc_line.addAction(
             QIcon(os.path.join(BASE_DIR, "assets", "icons", "open2.png")),
-            QtWidgets.QLineEdit.TrailingPosition,
+            QtWidgets.QLineEdit.ActionPosition.TrailingPosition,
         )
         action.triggered.connect(self.select_folder)
 
@@ -380,8 +380,9 @@ class ModelZoo(DefaultTab):
 
     def _adapt_checkbox_status_changed(self, state: int) -> None:
         if self.root.engine == Engine.PYTORCH:
-            set_layout_contents_visible(self.torch_adaptation_settings_row, Qt.CheckState(state) == Qt.Checked)
-            if Qt.CheckState(state) == Qt.Checked:
+            checked = Qt.CheckState(state) == Qt.CheckState.Checked
+            set_layout_contents_visible(self.torch_adaptation_settings_row, checked)
+            if checked:
                 self._update_adaptation_detector_visibility(self.model_combo.currentText())
 
     def select_folder(self):
@@ -399,13 +400,13 @@ class ModelZoo(DefaultTab):
 
         label = QtWidgets.QLabel(help_text, self)
         scroll = QtWidgets.QScrollArea()
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidgetResizable(True)
         scroll.setWidget(label)
         layout.addWidget(scroll)
         dialog.setLayout(layout)
-        dialog.exec_()
+        dialog.exec()
 
     def _handle_validation_change(self, state):
         if state == RegExpValidator.Invalid:
@@ -421,12 +422,12 @@ class ModelZoo(DefaultTab):
         files = list(self.files)
         if not files:
             msg = QtWidgets.QMessageBox()
-            msg.setIcon(QtWidgets.QMessageBox.Critical)
+            msg.setIcon(QtWidgets.QMessageBox.Icon.Critical)
             msg.setText("You must select video files")
             msg.setWindowTitle("Error")
             msg.setMinimumWidth(400)
-            msg.setStandardButtons(QtWidgets.QMessageBox.Ok)
-            msg.exec_()
+            msg.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Ok)
+            msg.exec()
             return
 
         supermodel_name = self.model_combo.currentText()
@@ -494,14 +495,14 @@ class ModelZoo(DefaultTab):
             msg = QtWidgets.QMessageBox(
                 text="SuperAnimal video inference complete!\n\nCreated labeled videos:\n" + "\n".join(videos_created)
             )
-            msg.setIcon(QtWidgets.QMessageBox.Information)
-            msg.exec_()
+            msg.setIcon(QtWidgets.QMessageBox.Icon.Information)
+            msg.exec()
         else:
             msg = QtWidgets.QMessageBox(
                 text="SuperAnimal video inference complete, but no labeled videos were created."
             )
-            msg.setIcon(QtWidgets.QMessageBox.Warning)
-            msg.exec_()
+            msg.setIcon(QtWidgets.QMessageBox.Icon.Warning)
+            msg.exec()
 
     def stop_processes(self):
         """Stop any running processes."""

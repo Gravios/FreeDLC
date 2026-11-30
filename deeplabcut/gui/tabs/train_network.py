@@ -125,25 +125,25 @@ class TrainNetwork(DefaultTab):
         self.ok_button.setMinimumWidth(150)
         self.ok_button.clicked.connect(self.train_network)
 
-        self.main_layout.addWidget(self.edit_posecfg_btn, alignment=Qt.AlignRight)
-        self.main_layout.addWidget(self.ok_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.edit_posecfg_btn, alignment=Qt.AlignmentFlag.AlignRight)
+        self.main_layout.addWidget(self.ok_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.help_button = QtWidgets.QPushButton("Help")
         self.help_button.clicked.connect(self.show_help_dialog)
-        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def show_help_dialog(self):
         dialog = QtWidgets.QDialog(self)
         layout = QtWidgets.QVBoxLayout()
         label = QtWidgets.QLabel(compat.train_network.__doc__, self)
         scroll = QtWidgets.QScrollArea()
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidgetResizable(True)
         scroll.setWidget(label)
         layout.addWidget(scroll)
         dialog.setLayout(layout)
-        dialog.exec_()
+        dialog.exec()
 
     def _generate_layout_attributes(self) -> None:
         row_margin = 25
@@ -238,7 +238,7 @@ class TrainNetwork(DefaultTab):
 
         compat.train_network(config, shuffle, **kwargs)
         msg = QtWidgets.QMessageBox()
-        msg.setIcon(QtWidgets.QMessageBox.Information)
+        msg.setIcon(QtWidgets.QMessageBox.Icon.Information)
         msg.setText("The network is now trained and ready to evaluate.")
         msg.setInformativeText("Use the function 'evaluate_network' to evaluate the network.")
 
@@ -247,8 +247,8 @@ class TrainNetwork(DefaultTab):
         self.logo_dir = os.path.dirname(os.path.realpath("logo.png")) + os.path.sep
         self.logo = self.logo_dir + "/assets/logo.png"
         msg.setWindowIcon(QIcon(self.logo))
-        msg.setStandardButtons(QtWidgets.QMessageBox.Ok)
-        msg.exec_()
+        msg.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Ok)
+        msg.exec()
 
     @Slot(dict)
     def _pose_cfg_change(self, pose_cfg: dict | None) -> None:

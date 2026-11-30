@@ -35,7 +35,7 @@ def launch_dlc():
     app.setWindowIcon(QIcon(os.path.join(BASE_DIR, "assets", "logo.png")))
     screen_size = app.screens()[0].size()
     pixmap = QPixmap(os.path.join(BASE_DIR, "assets", "welcome.png")).scaledToWidth(
-        int(0.7 * screen_size.width()), Qt.SmoothTransformation
+        int(0.7 * screen_size.width()), Qt.TransformationMode.SmoothTransformation
     )
     splash = QtWidgets.QSplashScreen(pixmap)
     splash.show()
@@ -44,7 +44,7 @@ def launch_dlc():
     with open(stylefile) as f:
         app.setStyleSheet(f.read())
 
-    dark_stylesheet = qdarkstyle.load_stylesheet_pyside2()
+    dark_stylesheet = qdarkstyle.load_stylesheet(qt_api="pyside6")
     app.setStyleSheet(dark_stylesheet)
 
     # Set up a logger and add an stdout handler.
@@ -67,7 +67,7 @@ def launch_dlc():
     window.receiver.start()
     window.showMaximized()
     splash.finish(window)
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

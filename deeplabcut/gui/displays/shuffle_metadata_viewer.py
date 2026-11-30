@@ -35,7 +35,7 @@ class ShuffleMetadataViewer(QtWidgets.QDialog):
         scroll.setWidgetResizable(True)
 
         inner_layout = QtWidgets.QVBoxLayout()
-        inner_layout.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        inner_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         inner_layout.setSpacing(0)
         inner_layout.setContentsMargins(0, 0, 0, 0)
 

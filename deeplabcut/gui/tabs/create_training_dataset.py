@@ -68,16 +68,16 @@ class CreateTrainingDataset(DefaultTab):
         self.ok_button.setMinimumWidth(150)
         self.ok_button.clicked.connect(self.create_training_dataset)
 
-        self.main_layout.addWidget(self.mapping_button, alignment=Qt.AlignRight)
-        self.main_layout.addWidget(self.ok_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.mapping_button, alignment=Qt.AlignmentFlag.AlignRight)
+        self.main_layout.addWidget(self.ok_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.view_shuffles_button = QtWidgets.QPushButton("View Existing Shuffles")
         self.view_shuffles_button.clicked.connect(self.view_shuffles)
-        self.main_layout.addWidget(self.view_shuffles_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.view_shuffles_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self.help_button = QtWidgets.QPushButton("Help")
         self.help_button.clicked.connect(self.show_help_dialog)
-        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def set_edit_table_visibility(self) -> None:
         has_conversion_tables = bool(self.root.cfg.get("SuperAnimalConversionTables"))
@@ -94,13 +94,13 @@ class CreateTrainingDataset(DefaultTab):
             func = deeplabcut.create_training_dataset
         label = QtWidgets.QLabel(func.__doc__, self)
         scroll = QtWidgets.QScrollArea()
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidgetResizable(True)
         scroll.setWidget(label)
         layout.addWidget(scroll)
         dialog.setLayout(layout)
-        dialog.exec_()
+        dialog.exec()
 
     def _generate_layout_attributes(self, layout):
         layout.setColumnMinimumWidth(3, 300)
@@ -224,7 +224,7 @@ class CreateTrainingDataset(DefaultTab):
                         f"shuffle by ticking the 'Overwrite' checkbox"
                     ),
                 )
-                msg.exec_()
+                msg.exec()
                 self.root.writer.write("Training dataset creation failed.")
                 return
 
@@ -303,7 +303,7 @@ class CreateTrainingDataset(DefaultTab):
                     "The training dataset could not be created.",
                     str(err),
                 )
-                msg.exec_()
+                msg.exec()
                 return
             except ModuleNotFoundError as err:
                 info_text = (
@@ -318,7 +318,7 @@ class CreateTrainingDataset(DefaultTab):
                     "      pip install 'deeplabcut[apple_mchips]'"
                 )
                 msg = _create_message_box("The training dataset could not be created.", info_text)
-                msg.exec_()
+                msg.exec()
                 return
 
             # Check that training data files were indeed created.
@@ -339,14 +339,14 @@ class CreateTrainingDataset(DefaultTab):
                     "The training dataset is successfully created.",
                     "Use the function 'train_network' to start training. Happy training!",
                 )
-                msg.exec_()
+                msg.exec()
                 self.root.writer.write("Training dataset successfully created.")
             else:
                 msg = _create_message_box(
                     "The training dataset could not be created.",
                     "Make sure there are annotated data under labeled-data.",
                 )
-                msg.exec_()
+                msg.exec()
                 self.root.writer.write("Training dataset creation failed.")
 
     def _confirm_overwrite(self, shuffle: int, existing_indices: list[int]) -> bool:
@@ -372,12 +372,12 @@ class CreateTrainingDataset(DefaultTab):
             ),
         )
         result = conf.exec()
-        if result != QtWidgets.QMessageBox.Yes:
+        if result != QtWidgets.QMessageBox.StandardButton.Yes:
             msg = _create_message_box(
                 text="The training dataset was not be created.",
                 info_text=(f"You can create a shuffle with another index. Existing indices are {existing_indices}"),
             )
-            msg.exec_()
+            msg.exec()
             self.root.writer.write("Training dataset creation interrupted.")
             return False
 
@@ -738,7 +738,7 @@ class DataSplitSelector(QtWidgets.QWidget):
         return self.shuffle_selector.value()
 
     def _checkbox_status_changed(self, state: int) -> None:
-        if Qt.CheckState(state) == Qt.Checked:
+        if Qt.CheckState(state) == Qt.CheckState.Checked:
             self.shuffle_selector.show()
             self.shuffle_label.show()
         else:

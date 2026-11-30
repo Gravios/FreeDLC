@@ -45,16 +45,16 @@ class DynamicTextList(QtWidgets.QWidget):
         # Create scroll area and its widget
         self.scroll = QtWidgets.QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        self.scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
-        self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame)  # Remove frame border
+        self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)  # Remove frame border
 
         # Create widget to hold the entries
         self.entries_widget = QtWidgets.QWidget()
         self.entries_layout = QtWidgets.QVBoxLayout(self.entries_widget)
         self.entries_layout.setContentsMargins(0, 0, 0, 0)
         self.entries_layout.setSpacing(5)  # Consistent spacing between entries
-        self.entries_layout.setAlignment(QtCore.Qt.AlignTop)  # Align entries to top
+        self.entries_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)  # Align entries to top
 
         # Add stretch at the bottom to keep entries at top
         self.entries_layout.addStretch()
@@ -102,10 +102,10 @@ class DynamicTextList(QtWidgets.QWidget):
     def _check_for_spaces(self, entry, text):
         if " " in text:
             msg = QtWidgets.QMessageBox()
-            msg.setIcon(QtWidgets.QMessageBox.Warning)
+            msg.setIcon(QtWidgets.QMessageBox.Icon.Warning)
             msg.setText(f"Spaces are not allowed in the {self.label_text} list. Use underscores instead.")
             msg.setWindowTitle("Warning")
-            msg.exec_()
+            msg.exec()
             entry.setText(entry.text().replace(" ", "_"))
 
     def _on_text_changed(self):
@@ -154,7 +154,7 @@ class Switch(QtWidgets.QPushButton):
         center = self.rect().center()
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.translate(center)
         painter.setBrush(QColor(69, 83, 100))  # Lighter gray background
 
@@ -173,7 +173,7 @@ class Switch(QtWidgets.QPushButton):
         pen = QPen("#000000")
         pen.setWidth(2)
         painter.setPen(pen)
-        painter.drawText(sw_rect, QtCore.Qt.AlignCenter, label)
+        painter.drawText(sw_rect, QtCore.Qt.AlignmentFlag.AlignCenter, label)
 
 
 class ProjectCreator(QtWidgets.QDialog):
@@ -212,7 +212,7 @@ class ProjectCreator(QtWidgets.QDialog):
         self.create_button.clicked.connect(self.finalize_project)
         main_layout.addWidget(self.user_frame)
         main_layout.addWidget(self.video_frame)
-        main_layout.addWidget(self.create_button, alignment=QtCore.Qt.AlignRight)
+        main_layout.addWidget(self.create_button, alignment=QtCore.Qt.AlignmentFlag.AlignRight)
 
     def lay_out_user_frame(self):
         user_frame = QtWidgets.QFrame(self)
@@ -236,7 +236,7 @@ class ProjectCreator(QtWidgets.QDialog):
         self.loc_line.setReadOnly(True)
         action = self.loc_line.addAction(
             QIcon(os.path.join(BASE_DIR, "assets", "icons", "open2.png")),
-            QtWidgets.QLineEdit.TrailingPosition,
+            QtWidgets.QLineEdit.ActionPosition.TrailingPosition,
         )
         action.triggered.connect(self.on_click)
 
@@ -281,14 +281,14 @@ class ProjectCreator(QtWidgets.QDialog):
         )
         identity_widget.setVisible(False)
 
-        vbox.addWidget(widget_3d, alignment=QtCore.Qt.AlignTop)
-        vbox.addWidget(madlc_widget, alignment=QtCore.Qt.AlignTop)
-        vbox.addWidget(unique_widget, alignment=QtCore.Qt.AlignTop)
-        vbox.addWidget(identity_widget, alignment=QtCore.Qt.AlignTop)
+        vbox.addWidget(widget_3d, alignment=QtCore.Qt.AlignmentFlag.AlignTop)
+        vbox.addWidget(madlc_widget, alignment=QtCore.Qt.AlignmentFlag.AlignTop)
+        vbox.addWidget(unique_widget, alignment=QtCore.Qt.AlignmentFlag.AlignTop)
+        vbox.addWidget(identity_widget, alignment=QtCore.Qt.AlignmentFlag.AlignTop)
 
         # Create horizontal layout for the two lists
         lists_layout = QtWidgets.QHBoxLayout()
-        lists_layout.setAlignment(QtCore.Qt.AlignTop)
+        lists_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
 
         # Create both DynamicTextList widgets as class attributes
         self.bodypart_list = DynamicTextList(
@@ -337,9 +337,9 @@ class ProjectCreator(QtWidgets.QDialog):
         )
 
         # Add both lists to the horizontal layout with top alignment
-        lists_layout.addWidget(self.bodypart_list, alignment=QtCore.Qt.AlignTop)
-        lists_layout.addWidget(self.individuals_list, alignment=QtCore.Qt.AlignTop)
-        lists_layout.addWidget(self.unique_bodyparts_list, alignment=QtCore.Qt.AlignTop)
+        lists_layout.addWidget(self.bodypart_list, alignment=QtCore.Qt.AlignmentFlag.AlignTop)
+        lists_layout.addWidget(self.individuals_list, alignment=QtCore.Qt.AlignmentFlag.AlignTop)
+        lists_layout.addWidget(self.unique_bodyparts_list, alignment=QtCore.Qt.AlignmentFlag.AlignTop)
 
         # Add the horizontal layout to the main vertical layout
         vbox.addLayout(lists_layout)
@@ -357,16 +357,16 @@ class ProjectCreator(QtWidgets.QDialog):
         toggle_layout.setSpacing(10)
 
         toggle_label = QtWidgets.QLabel(question)
-        toggle_label.setAlignment(QtCore.Qt.AlignLeft)
+        toggle_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft)
         help_label = ClickableLabel(help_text, parent=self)
         help_label.setStyleSheet("text-decoration: underline; font-weight: bold;")
-        help_label.setCursor(QtCore.Qt.PointingHandCursor)
+        help_label.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         help_label.signal.connect(lambda: QDesktopServices.openUrl(QtCore.QUrl(docs_link)))
 
-        toggle_layout.addWidget(switch, alignment=QtCore.Qt.AlignLeft)
-        toggle_layout.addWidget(toggle_label, alignment=QtCore.Qt.AlignLeft)
+        toggle_layout.addWidget(switch, alignment=QtCore.Qt.AlignmentFlag.AlignLeft)
+        toggle_layout.addWidget(toggle_label, alignment=QtCore.Qt.AlignmentFlag.AlignLeft)
         toggle_layout.addStretch()
-        toggle_layout.addWidget(help_label, alignment=QtCore.Qt.AlignRight)
+        toggle_layout.addWidget(help_label, alignment=QtCore.Qt.AlignmentFlag.AlignRight)
         toggle_widget = QtWidgets.QWidget()
         toggle_widget.setLayout(toggle_layout)
         return toggle_widget
@@ -402,7 +402,7 @@ class ProjectCreator(QtWidgets.QDialog):
 
     def browse_videos(self):
         options = QtWidgets.QFileDialog.Options()
-        options |= QtWidgets.QFileDialog.DontUseNativeDialog
+        options |= QtWidgets.QFileDialog.Option.DontUseNativeDialog
 
         if self.select_files_box.isChecked():
             # Select individual video files
@@ -513,8 +513,8 @@ class ProjectCreator(QtWidgets.QDialog):
             return
 
         msg = QtWidgets.QMessageBox(text="New project created")
-        msg.setIcon(QtWidgets.QMessageBox.Information)
-        msg.exec_()
+        msg.setIcon(QtWidgets.QMessageBox.Icon.Information)
+        msg.exec()
 
         self.close()
 

@@ -63,15 +63,15 @@ class CreateVideos(DefaultTab):
 
         self.sk_button = QtWidgets.QPushButton("Build skeleton")
         self.sk_button.clicked.connect(self.build_skeleton)
-        self.main_layout.addWidget(self.sk_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.sk_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.run_button = QtWidgets.QPushButton("Create videos")
         self.run_button.clicked.connect(self.create_videos)
-        self.main_layout.addWidget(self.run_button, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.run_button, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.help_button = QtWidgets.QPushButton("Help")
         self.help_button.clicked.connect(self.show_help_dialog)
-        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignLeft)
+        self.main_layout.addWidget(self.help_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def _on_skeleton_builder_destroyed(self):
         self.skeleton_builder = None
@@ -81,13 +81,13 @@ class CreateVideos(DefaultTab):
         layout = QtWidgets.QVBoxLayout()
         label = QtWidgets.QLabel(deeplabcut.create_labeled_video.__doc__, self)
         scroll = QtWidgets.QScrollArea()
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidgetResizable(True)
         scroll.setWidget(label)
         layout.addWidget(scroll)
         dialog.setLayout(layout)
-        dialog.exec_()
+        dialog.exec()
 
     def _generate_layout_multianimal(self, layout):
         tmp_text = QtWidgets.QLabel("Color keypoints by:")
@@ -109,7 +109,7 @@ class CreateVideos(DefaultTab):
 
         # Overwrite videos
         self.overwrite_videos = QtWidgets.QCheckBox("Overwrite videos")
-        self.overwrite_videos.setCheckState(Qt.Unchecked)
+        self.overwrite_videos.setCheckState(Qt.CheckState.Unchecked)
         self.overwrite_videos.stateChanged.connect(self.update_overwrite_videos)
 
         layout.addWidget(self.overwrite_videos)
@@ -130,19 +130,19 @@ class CreateVideos(DefaultTab):
 
         # Plot all bodyparts
         self.plot_all_bodyparts = QtWidgets.QCheckBox("Plot all bodyparts")
-        self.plot_all_bodyparts.setCheckState(Qt.Checked)
+        self.plot_all_bodyparts.setCheckState(Qt.CheckState.Checked)
         self.plot_all_bodyparts.stateChanged.connect(self.update_use_all_bodyparts)
         tmp_layout.addWidget(self.plot_all_bodyparts)
 
         # Skeleton
         self.draw_skeleton_checkbox = QtWidgets.QCheckBox("Draw skeleton")
-        self.draw_skeleton_checkbox.setCheckState(Qt.Unchecked)
+        self.draw_skeleton_checkbox.setCheckState(Qt.CheckState.Unchecked)
         self.draw_skeleton_checkbox.stateChanged.connect(self.update_draw_skeleton)
         tmp_layout.addWidget(self.draw_skeleton_checkbox)
 
         # Filtered data
         self.use_filtered_data_checkbox = QtWidgets.QCheckBox("Use filtered data")
-        self.use_filtered_data_checkbox.setCheckState(Qt.Unchecked)
+        self.use_filtered_data_checkbox.setCheckState(Qt.CheckState.Unchecked)
         self.use_filtered_data_checkbox.stateChanged.connect(self.update_use_filtered_data)
         tmp_layout.addWidget(self.use_filtered_data_checkbox)
 
@@ -165,13 +165,13 @@ class CreateVideos(DefaultTab):
 
         # Plot trajectories
         self.plot_trajectories = QtWidgets.QCheckBox("Plot trajectories")
-        self.plot_trajectories.setCheckState(Qt.Unchecked)
+        self.plot_trajectories.setCheckState(Qt.CheckState.Unchecked)
         self.plot_trajectories.stateChanged.connect(self.update_plot_trajectory_choice)
         tmp_layout.addWidget(self.plot_trajectories)
 
         # High quality video
         self.create_high_quality_video = QtWidgets.QCheckBox("High quality video (slow)")
-        self.create_high_quality_video.setCheckState(Qt.Unchecked)
+        self.create_high_quality_video.setCheckState(Qt.CheckState.Unchecked)
         self.create_high_quality_video.stateChanged.connect(self.update_high_quality_video)
         tmp_layout.addWidget(self.create_high_quality_video)
 
@@ -185,18 +185,18 @@ class CreateVideos(DefaultTab):
             root=self.root,
             parent=self,
         )
-        nested_tmp_layout.addWidget(self.bodyparts_list_widget, Qt.AlignLeft)
+        nested_tmp_layout.addWidget(self.bodyparts_list_widget, Qt.AlignmentFlag.AlignLeft)
 
-        tmp_layout.addLayout(nested_tmp_layout, Qt.AlignLeft)
+        tmp_layout.addLayout(nested_tmp_layout, Qt.AlignmentFlag.AlignLeft)
 
-        layout.addLayout(tmp_layout, Qt.AlignLeft)
+        layout.addLayout(tmp_layout, Qt.AlignmentFlag.AlignLeft)
 
     def update_high_quality_video(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"High quality {s}.")
 
     def update_plot_trajectory_choice(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Plot trajectories {s}.")
 
     def update_selected_bodyparts(self):
@@ -205,7 +205,7 @@ class CreateVideos(DefaultTab):
         self.bodyparts_to_use = selected_bodyparts
 
     def update_use_all_bodyparts(self, s):
-        if Qt.CheckState(s) == Qt.Checked:
+        if Qt.CheckState(s) == Qt.CheckState.Checked:
             self.bodyparts_list_widget.setEnabled(False)
             self.bodyparts_list_widget.hide()
             self.root.logger.info("Plot all bodyparts ENABLED.")
@@ -216,15 +216,15 @@ class CreateVideos(DefaultTab):
             self.root.logger.info("Plot all bodyparts DISABLED.")
 
     def update_use_filtered_data(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Use filtered data {s}")
 
     def update_draw_skeleton(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Draw skeleton {s}")
 
     def update_overwrite_videos(self, state):
-        s = "ENABLED" if Qt.CheckState(state) == Qt.Checked else "DISABLED"
+        s = "ENABLED" if Qt.CheckState(state) == Qt.CheckState.Checked else "DISABLED"
         self.root.logger.info(f"Overwrite videos {s}")
 
     def update_color_by(self, text):

@@ -57,8 +57,8 @@ class ManageProject(DefaultTab):
         self.add_videos_btn = QPushButton("Add new videos")
         self.add_videos_btn.clicked.connect(self.add_new_videos)
 
-        self.main_layout.addWidget(self.edit_btn, alignment=Qt.AlignRight)
-        self.main_layout.addWidget(self.add_videos_btn, alignment=Qt.AlignRight)
+        self.main_layout.addWidget(self.edit_btn, alignment=Qt.AlignmentFlag.AlignRight)
+        self.main_layout.addWidget(self.add_videos_btn, alignment=Qt.AlignmentFlag.AlignRight)
 
     def open_config_editor(self):
         editor = ConfigEditor(self.root.config)
