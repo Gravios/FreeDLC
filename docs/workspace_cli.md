@@ -841,7 +841,8 @@ placed (default 0.6), `--all` places every marker. A frame that already holds la
 is left alone: proposals are for frames not labeled yet.
 
 In napari, a workspace video's Keypoint controls have a **Label frame with fdlc**
-button. It runs `fdlc propose` on the frame on screen, in the background, and adds
+button, also on **Shift+L** (rebindable in *Customize shortcuts…*). It runs
+`fdlc propose` on the frame on screen, in the background, and adds
 the markers to the video's proposals layer -- other frames' proposals, and edits to
 them not saved yet, are kept. Correct them, then save the proposals layer to accept
 them. The button needs FreeDLC installed: napari uses the `fdlc` on its `PATH`, or
