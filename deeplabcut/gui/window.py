@@ -18,7 +18,6 @@ from importlib.util import find_spec
 from pathlib import Path
 
 import qdarkstyle
-from napari_deeplabcut import __version__ as NAPARI_DLC_VERSION
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QIcon, QPixmap
@@ -56,7 +55,7 @@ from deeplabcut.gui.tabs import (
     UnsupervizedIdTracking,
     VideoEditor,
 )
-from deeplabcut.gui.utils import UpdateChecker, _build_update_commands
+from deeplabcut.gui.utils import update_instructions
 from deeplabcut.gui.widgets import StreamReceiver, StreamWriter
 
 warnings.filterwarnings(
@@ -94,25 +93,6 @@ class MainWindow(QMainWindow):
         self.files = set()
 
         self._engine = Engine.PYTORCH
-
-        # Update checks
-        self._update_process = None
-        self._update_process_output = []
-        self._update_commands = []
-        self._update_attempt_outputs = []
-        self._current_update_backend = None
-
-        self._scheduled_update_check_silent = True
-        self._update_check_timer = QtCore.QTimer(self)
-        self._update_check_timer.setSingleShot(True)
-        self._update_check_timer.timeout.connect(self._trigger_scheduled_update_check)
-        self._updater = UpdateChecker(
-            dlc_version=DLC_VERSION,
-            plugin_version=NAPARI_DLC_VERSION,
-            timeout_ms=5000,
-            parent=self,
-        )
-        self._updater.finished.connect(self._on_update_check_finished)
 
         # Debug recorder
         self._debug_recorder = install_debug_recorder(
@@ -312,275 +292,6 @@ class MainWindow(QMainWindow):
     def video_files(self):
         return self.files
 
-    def _disconnect_update_process(self, process):
-        if process is None:
-            return
-
-        for signal, slot in (
-            (process.finished, self._on_update_process_finished),
-            (process.errorOccurred, self._on_update_process_error),
-            (process.readyRead, self._drain_update_process_output),
-        ):
-            try:
-                signal.disconnect(slot)
-            except (TypeError, RuntimeError):
-                pass
-
-    def check_for_updates(self, *, silent=True, delay_ms=0):
-        """Start an update check immediately or schedule it after a delay."""
-        if self._closing:
-            return
-
-        # supersede old requests
-        if self._update_check_timer.isActive():
-            self._update_check_timer.stop()
-
-        if delay_ms > 0:
-            self._scheduled_update_check_silent = silent
-            self._update_check_timer.start(delay_ms)
-            return
-
-        self._updater.check(silent=silent)
-
-    def _trigger_scheduled_update_check(self):
-        if self._closing:
-            return
-        self._updater.check(silent=self._scheduled_update_check_silent)
-
-    def _start_next_update_command(self):
-        """Start the next update backend. Return True if one was started."""
-        if not self._update_commands:
-            return False
-
-        backend_name, program, arguments = self._update_commands.pop(0)
-        self._current_update_backend = backend_name
-
-        self.status_bar.showMessage(f"Installing updates with {backend_name}...")
-
-        self._update_process = QtCore.QProcess(self)
-        self._update_process.setProgram(program)
-        self._update_process.setArguments(arguments)
-
-        self._update_process.finished.connect(self._on_update_process_finished)
-        self._update_process.errorOccurred.connect(self._on_update_process_error)
-        self._update_process.readyRead.connect(self._drain_update_process_output)
-        self._update_process.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
-        self._update_process.start()
-
-        self.logger.info("Starting update command: %s %s", program, " ".join(arguments))
-        return True
-
-    def _run_update_command(self, packages):
-        if not packages:
-            return
-
-        if self._update_process is not None and self._update_process.state() != QtCore.QProcess.ProcessState.NotRunning:
-            return
-
-        self._progress_bar.show()
-        self.status_bar.showMessage("Installing updates...")
-
-        self._update_process_output = []
-        self._update_attempt_outputs = []
-        self._update_commands = _build_update_commands(packages)
-        self._current_update_backend = None
-
-        if not self._start_next_update_command():
-            self._cleanup_update_process()
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Update failed",
-                "No update commands were generated.",
-            )
-
-    def _drain_update_process_output(self, process=None):
-
-        if process is None:
-            sender = self.sender()
-            process = sender if sender is not None else self._update_process
-
-        if process is None or process is not self._update_process:
-            return
-
-        data = bytes(process.readAll())
-        if not data:
-            return
-
-        text = data.decode(errors="replace")
-        self._update_process_output.append(text)
-
-        # Optional: surface some live feedback
-        lines = [line.strip() for line in text.splitlines() if line.strip()]
-        if lines:
-            latest_line = lines[-1]
-            self.status_bar.showMessage(latest_line)
-            self.logger.info(latest_line)
-
-    def _cleanup_update_process(self):
-        if self._update_process is not None:
-            self._disconnect_update_process(self._update_process)
-            self._update_process.deleteLater()
-            self._update_process = None
-
-        self._update_process_output = []
-        self._update_commands = []
-        self._update_attempt_outputs = []
-        self._current_update_backend = None
-
-        self._progress_bar.hide()
-        self.status_bar.showMessage("www.deeplabcut.org")
-
-    def _on_update_process_error(self, error):
-
-        process = self.sender()
-        if process is not self._update_process:
-            return
-
-        if self._closing:
-            self._cleanup_update_process()
-            return
-
-        backend = self._current_update_backend or "installer"
-
-        error_strings = {
-            QtCore.QProcess.ProcessError.FailedToStart: f"The {backend} update process failed to start.",
-            QtCore.QProcess.ProcessError.Crashed: f"The {backend} update process crashed unexpectedly.",
-            QtCore.QProcess.ProcessError.Timedout: f"The {backend} update process timed out.",
-            QtCore.QProcess.ProcessError.WriteError: f"Could not write to the {backend} update process.",
-            QtCore.QProcess.ProcessError.ReadError: f"Could not read from the {backend} update process.",
-            QtCore.QProcess.ProcessError.UnknownError: f"An unknown {backend} update error occurred.",
-        }
-
-        if process is not None:
-            self._drain_update_process_output(process)
-
-        output = "".join(self._update_process_output).strip()
-        message = error_strings.get(error, f"An unknown {backend} update error occurred.")
-        failed_output = f"{message}\n\n{output}" if output else message
-        self.logger.warning(failed_output)
-        self._update_attempt_outputs.append(failed_output)
-
-        self._disconnect_update_process(process)
-        process.deleteLater()
-        self._update_process = None
-        self._update_process_output = []
-
-        if self._start_next_update_command():
-            return
-
-        QtWidgets.QMessageBox.warning(
-            self,
-            "Update failed",
-            "No update backend completed successfully.\n\n" + "\n\n---\n\n".join(self._update_attempt_outputs),
-        )
-        self._cleanup_update_process()
-
-    def _on_update_process_finished(self, exit_code, exit_status):
-        process = self.sender()
-        if process is None or process is not self._update_process:
-            return
-
-        if self._closing:
-            self._cleanup_update_process()
-            return
-
-        if process is None:
-            return
-
-        self._drain_update_process_output(process)
-
-        output = "".join(self._update_process_output).strip()
-        backend = self._current_update_backend or "installer"
-
-        if exit_status == QtCore.QProcess.ExitStatus.NormalExit and exit_code == 0:
-            QtWidgets.QMessageBox.information(
-                self,
-                "Update complete",
-                "The update completed successfully.\n\nPlease restart DeepLabCut to use the updated packages.",
-            )
-
-            if output:
-                self.logger.info(output)
-
-            self._cleanup_update_process()
-            return
-
-        failed_output = (
-            f"{backend} failed with exit code {exit_code}.\n\n{output or 'No additional output was captured.'}"
-        )
-        self._update_attempt_outputs.append(failed_output)
-        self.logger.warning(failed_output)
-
-        self._disconnect_update_process(process)
-        process.deleteLater()
-        self._update_process = None
-        self._update_process_output = []
-
-        if self._start_next_update_command():
-            return
-
-        QtWidgets.QMessageBox.warning(
-            self,
-            "Update failed",
-            "No update backend completed successfully.\n\n" + "\n\n---\n\n".join(self._update_attempt_outputs),
-        )
-
-        self._cleanup_update_process()
-
-    def _on_update_check_finished(self, result):
-        if self._closing:
-            return
-
-        silent = result.get("silent", True)
-        error = result.get("error")
-
-        if error is not None:
-            self.logger.debug(f"Update check failed with error: {error!r}")
-            if not silent:
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    "Update check failed",
-                    f"Could not check for updates.\n\n{error}",
-                )
-            return
-
-        is_latest = result["is_latest"]
-        latest_version = result["latest_version"]
-        is_latest_plugin = result["is_latest_plugin"]
-        latest_plugin_version = result["latest_plugin_version"]
-
-        if is_latest and is_latest_plugin:
-            if not silent:
-                QtWidgets.QMessageBox.information(
-                    self,
-                    "Up to date",
-                    "You are using the latest version of DeepLabCut and the labeling plugin.",
-                )
-            return
-
-        parts = []
-        packages = []
-
-        if not is_latest:
-            parts.append(f"DeepLabCut {latest_version} available")
-            packages.append("deeplabcut")
-
-        if not is_latest_plugin:
-            parts.append(f"DeepLabCut labeling plugin {latest_plugin_version} available")
-            packages.append("napari-deeplabcut")
-
-        msg = QtWidgets.QMessageBox(self)
-        msg.setIcon(QtWidgets.QMessageBox.Icon.Information)
-        msg.setText("\n".join(parts))
-
-        update_btn = msg.addButton("Update", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-        msg.addButton("Skip", QtWidgets.QMessageBox.ButtonRole.RejectRole)
-        msg.setDefaultButton(update_btn)
-        msg.exec()
-
-        if msg.clickedButton() is update_btn:
-            self._run_update_command(packages)
-
     def add_video_files(self, new_video_files):
         """
         Add new video files to the existing set of files. This method ensures no duplicates are added.
@@ -687,7 +398,6 @@ class MainWindow(QMainWindow):
         widget = QWidget()
         widget.setLayout(self.layout)
         self.setCentralWidget(widget)
-        self.check_for_updates(silent=True, delay_ms=2000)
 
     def default_set(self):
         self.name_default = ""
@@ -729,8 +439,8 @@ class MainWindow(QMainWindow):
         self.aboutAction = QAction("&Learn DLC", self)
         self.aboutAction.triggered.connect(self._learn_dlc)
 
-        self.check_updates = QAction("&Check for Updates...", self)
-        self.check_updates.triggered.connect(lambda: self.check_for_updates(silent=False))
+        self.check_updates = QAction("&How to Update...", self)
+        self.check_updates.triggered.connect(self._show_update_instructions)
 
         self.buildDebugLogAction = create_generate_debug_log_action(
             parent=self,
@@ -991,6 +701,15 @@ class MainWindow(QMainWindow):
             return False
         return find_spec("deeplabcut.pose_tracking_pytorch.transformer_reID") is not None
 
+    def _show_update_instructions(self):
+        """FreeDLC and napari-freedlc update from their git clones: say how (no PyPI download)."""
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Icon.Information)
+        box.setWindowTitle("Updating FreeDLC")
+        box.setText(update_instructions())
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        box.exec()
+
     def closeEvent(self, event):
         print("Exiting...")
         answer = QtWidgets.QMessageBox.question(
@@ -1003,19 +722,6 @@ class MainWindow(QMainWindow):
         if answer == QtWidgets.QMessageBox.StandardButton.Yes:
             self._closing = True
             self.receiver.terminate()
-
-            if self._update_check_timer.isActive():
-                self._update_check_timer.stop()
-
-            if self._updater is not None:
-                self._updater.cancel()
-
-            running = self._update_process is not None and (
-                self._update_process.state() != QtCore.QProcess.ProcessState.NotRunning
-            )
-            if running:
-                self._update_process.kill()
-                self._update_process.waitForFinished(1000)
 
             self.save_settings()
             event.accept()
