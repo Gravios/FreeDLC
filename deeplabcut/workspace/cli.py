@@ -172,8 +172,8 @@ def cmd_preprocess(args) -> int:
     try:
         config = load_config(args.config).with_changes(
             size=args.size, fps=args.fps, crf=args.crf, preset=args.preset, scale_flags=args.scale_flags,
-            raw_only=True if args.raw_only else None, channels=args.channels, stabilize=args.stabilize,
-            frame_log=args.frame_log, floor_max=args.floor_max, animal_diff=args.animal_diff,
+            raw_only=True if args.raw_only else None, channels=args.channels, invert=args.invert,
+            stabilize=args.stabilize, frame_log=args.frame_log, floor_max=args.floor_max, animal_diff=args.animal_diff,
             underlay=None if args.underlay is None else (str(Path(args.underlay).expanduser().resolve())
                                                           if args.underlay else ""))
     except (FileNotFoundError, ValueError) as err:
@@ -1481,8 +1481,12 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--scale-flags", dest="scale_flags", help="scaler: bicubic, area, lanczos, ...")
     g.add_argument("--raw-only", action="store_true", dest="raw_only",
                    help="only raw .h264/.h265 streams; leave container videos alone")
-    g.add_argument("--channels", choices=("color", "triplet"),
-                   help="color: the picture as it is; triplet: previous/current/next frame in red/green/blue")
+    g.add_argument("--channels", choices=("color", "gray", "triplet"),
+                   help="color: the picture as it is; gray: grayscale; "
+                        "triplet: previous/current/next frame in red/green/blue")
+    g.add_argument("--invert", action=argparse.BooleanOptionalAction, default=None,
+                   help="the negative of every frame, before anything else: a dark animal on a light floor "
+                        "becomes a light one on a dark floor (--no-invert: don't)")
     g.add_argument("--stabilize", action=argparse.BooleanOptionalAction, default=None,
                    help="align every frame to the static scene, undoing refocusing (--no-stabilize: don't)")
     g.add_argument("--frame-log", action=argparse.BooleanOptionalAction, default=None, dest="frame_log",

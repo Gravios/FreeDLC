@@ -132,7 +132,8 @@ crf = 14                # x264 quality, lower is better
 preset = "slow"         # x264 speed/size trade-off
 scale_flags = "bicubic" # bicubic, area, lanczos, bilinear, neighbor, spline
 raw_only = false        # true: leave videos already in a container alone
-channels = "triplet"    # "color": the picture as it is; "triplet": see below
+channels = "triplet"    # "color": the picture as it is; "gray": grayscale; "triplet": see below
+invert = false          # true: every frame's negative (see below)
 stabilize = true        # align every frame to the still scene (refocusing cameras)
 frame_log = true        # write <base>-<config>.csv: sharpness and alignment per frame
 ```
@@ -144,6 +145,16 @@ picture are grey; anything moving shows red where it was and blue where it is
 going. These are stored with `libx264rgb` (H.264 High 4:4:4, RGB kept as is),
 because the usual 4:2:0 encoding would mix the channels and halve two of them.
 A model trained on triplet videos must be applied to triplet videos too.
+
+With `invert = true` (`--invert`) every frame becomes its negative as it is
+decoded: a dark animal on a light floor turns into a light animal on a dark floor,
+so a model trained on light animals (white rats) can be used on, or fine-tuned
+with, dark ones (black mice). The negative comes before everything else, so
+stabilizing, triplet stacking and the underlay all see the inverted picture: with
+an underlay, `floor_max` and `animal_diff` are levels of the negative, where the
+floor is now the dark part. `channels = "gray"` (`--channels gray`) drops the
+colour; the two combine (`--channels gray --invert`). A model trained on inverted
+videos must be applied to inverted videos too.
 
 With `stabilize = true` every frame is aligned to a reference frame of the same
 video before it is stacked or written. A camera that refocuses changes the image

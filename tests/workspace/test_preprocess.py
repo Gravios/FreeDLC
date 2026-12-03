@@ -145,7 +145,7 @@ def test_triplet_frames_stack_each_frame_with_its_neighbours():
 
     job = pp.Job(source=Path("in/K3.h264"), output=Path("in/K3-triplet.mp4"), raw=True)
     decode, encode = pp.pipe_commands(job, pp.load_config("triplet"), "out.part.mp4", "25")
-    assert decode[decode.index("-vf") + 1] == "setpts=N/(25*TB),scale=640:360:flags=bicubic"
+    assert decode[decode.index("-vf") + 1] == "setpts=N/(25*TB),scale=640:360:flags=bicubic,format=gray"
     assert decode[-5:] == ["-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
     assert encode[encode.index("-c:v") + 1] == "libx264rgb" and encode[encode.index("-s") + 1] == "640x360"
     color = pp.load_config("triplet").with_changes(channels="color")
@@ -171,6 +171,83 @@ def _zoom(image, scale, dx=0.0, dy=0.0):
     m = cv2.getRotationMatrix2D((w / 2, h / 2), 0, scale)
     m[:, 2] += (dx, dy)
     return cv2.warpAffine(image, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def test_gray_and_invert_are_ffmpeg_filters_after_scaling():
+    config = pp.parse_config({"channels": "gray", "invert": True}, name="neg")
+    assert config.invert and not config.piped and pp.parse_config(config.to_dict(), name="neg") == config
+    assert "640x360, grayscale, inverted, crf" in pp.describe(config)
+    _raises(lambda: pp.parse_config({"invert": "yes"}, name="x"), "invert: 'yes' is not true or false")
+    job = pp.Job(source=Path("a.mp4"), output=Path("a-neg.mp4"), raw=False)
+
+    def vf(cmd):
+        return cmd[cmd.index("-vf") + 1]
+
+    scale = "scale=640:360:flags=bicubic"
+    assert vf(pp.ffmpeg_command(job, config)) == f"{scale},format=gray,negate"
+    assert vf(pp.ffmpeg_command(job, config.with_changes(invert=False))) == f"{scale},format=gray"
+    assert vf(pp.ffmpeg_command(job, config.with_changes(channels="color"))) == f"{scale},format=rgb24,negate"
+    assert vf(pp.ffmpeg_command(job, config.with_changes(channels="color", invert=False))) == scale
+    decode, encode = pp.pipe_commands(job, config.with_changes(channels="triplet"), "out.mp4", "25")
+    assert vf(decode) == f"{scale},format=gray,negate" and decode[decode.index("-pix_fmt") + 1] == "gray"
+    decode, encode = pp.pipe_commands(job, config.with_changes(stabilize=True), "out.mp4", "25")
+    assert decode[decode.index("-pix_fmt") + 1] == "gray" and encode[encode.index("-pix_fmt") + 1] == "gray"
+    assert encode[encode.index("-c:v") + 1] == "libx264"
+
+
+def test_an_inverted_video_holds_the_negative_of_each_frame():
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        print("  (skipped: no ffmpeg)")
+        return
+    import cv2
+    import numpy as np
+
+    with _sandbox() as d:
+        src = d / "data" / "steps.mp4"
+        src.parent.mkdir()
+        levels = [40 + 25 * i for i in range(8)]                      # frame i is a flat grey of levels[i]
+        writer = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+        for v in levels:
+            writer.write(np.full((48, 64, 3), v, np.uint8))
+        writer.release()
+
+        def frames(name):
+            cap = cv2.VideoCapture(str(d / "data" / f"steps-{name}.mp4"))
+            got = []
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                got.append(frame.astype(int))
+            cap.release()
+            return got
+
+        common = ["--size", "32x24", "--preset", "ultrafast", "--crf", "0", "--no-frame-log"]
+        for name, extra in (("neg", ["--channels", "color", "--no-stabilize"]),       # one ffmpeg
+                            ("grayneg", ["--channels", "gray", "--stabilize"]),       # through Python
+                            ("tripneg", ["--channels", "triplet", "--no-stabilize"])):
+            code, out = _run(["preprocess", "--config", "triplet", *common, *extra, "--invert", "--save-config", name])
+            assert code == 0, out
+            code, out = _run(["preprocess", "--config", name, "data"])          # -> steps-<name>.mp4
+            assert code == 0 and "8 frames" in out, out
+            got = frames(name)
+            assert len(got) == 8
+            for frame, v in zip(got, levels, strict=True):
+                itself = frame[..., 1] if name == "tripneg" else frame     # a triplet's green is the frame
+                assert abs(itself.mean() - (255 - v)) <= 4, (name, itself.mean(), 255 - v)
+                if name == "grayneg":                                   # gray: the channels agree
+                    assert np.abs(frame[..., 0] - frame[..., 2]).max() <= 2
+        red = [int(round(f[..., 2].mean())) for f in frames("tripneg")]      # and its red the previous one
+        assert all(abs(r - (255 - v)) <= 4 for r, v in zip(red[1:], levels, strict=False)), red
+
+        # the median background an underlay works from is inverted too
+        config = pp.load_config("grayneg")
+        job = pp.Job(source=src, output=d / "data" / "steps-grayneg.mp4", raw=False)
+        middle = (levels[0] + levels[5]) / 2                             # every 5th frame: 0 and 5
+        median = pp._median_of_job(job, config)
+        assert abs(float(median.mean()) - (255 - middle)) <= 4, median.mean()
+        plain = pp._median_of_job(job, config.with_changes(invert=False))
+        assert abs(float(plain.mean()) - middle) <= 4, plain.mean()
 
 
 def test_the_stabilizer_undoes_a_zoom_and_shift_despite_a_moving_animal():

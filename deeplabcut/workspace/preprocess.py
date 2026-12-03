@@ -16,7 +16,8 @@ written as plain H.264 MP4 beside it, named after the configuration used:
     preset = "slow"       # x264 speed/size trade-off
     scale_flags = "bicubic"
     raw_only = false      # true: leave videos that are already in a container alone
-    channels = "triplet"  # "color": the picture as it is; "triplet": see below
+    channels = "triplet"  # "color": the picture as it is; "gray": grayscale; "triplet": see below
+    invert = false        # true: a negative (a dark animal on a light floor becomes a light one on a dark floor)
     stabilize = true      # align every frame to the static scene (autofocus, see below)
     frame_log = true      # write <base>-<config>.csv: sharpness (and alignment) per frame
     underlay = ""         # plates folder from `fdlc background`: replace a dark floor (see below)
@@ -73,8 +74,16 @@ across it (a first, lighter decoding pass), its dark part is the floor, and
 animal is. This happens after stabilizing and before triplet stacking. The
 frame log then gains ``floor``, the share of each frame replaced.
 
-Plain colour without any of these settings is a single ffmpeg; anything else decodes
-frames into Python (one ffmpeg), processes them, and encodes them (another).
+With ``channels = "gray"`` the picture is made grayscale (stored as usual, the
+colour planes neutral). With ``invert = true`` every frame becomes its negative,
+by ffmpeg's ``negate`` as it is decoded: a dark animal on a light floor turns into
+a light animal on a dark floor, as a model trained on light animals expects. It
+comes first, so stabilizing, the underlay (``floor_max``, ``animal_diff`` and the
+video's median background) and triplet stacking all see the inverted picture.
+
+Colour or gray, inverted or not, without stabilizing, a frame log or an underlay
+is a single ffmpeg; anything else decodes frames into Python (one ffmpeg),
+processes them, and encodes them (another).
 
 :func:`plan_jobs`, :func:`ffmpeg_command`, :func:`pipe_commands` and
 :func:`triplet_frames` are pure, so what would be done is testable without ffmpeg;
@@ -126,12 +135,12 @@ CONTAINER_SUFFIXES = (".mp4", ".mov", ".avi", ".mkv", ".m4v")
 PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow")
 #: ffmpeg's scaler algorithms worth choosing between
 SCALE_FLAGS = ("bicubic", "bilinear", "area", "lanczos", "neighbor", "spline")
-_KEYS = {"description", "size", "fps", "crf", "preset", "scale_flags", "raw_only", "channels", "stabilize",
-         "frame_log", "underlay", "floor_max", "animal_diff"}
+_KEYS = {"description", "size", "fps", "crf", "preset", "scale_flags", "raw_only", "channels", "invert",
+         "stabilize", "frame_log", "underlay", "floor_max", "animal_diff"}
 #: frames the median background of a video is taken from, at most
 MEDIAN_FRAMES = 300
 #: what the colour channels of an output frame hold
-CHANNELS = ("color", "triplet")
+CHANNELS = ("color", "gray", "triplet")
 _OUTPUT = re.compile(r"_\d+x\d+(\.part)?\.mp4$", re.IGNORECASE)
 #: the reference for stabilizing is the sharpest of this many first frames
 REFERENCE_FRAMES = 50
@@ -150,6 +159,7 @@ class PreprocessConfig:
     scale_flags: str = "bicubic"
     raw_only: bool = False
     channels: str = "color"
+    invert: bool = False
     stabilize: bool = False
     frame_log: bool = False
     underlay: str = ""          # plates folder (``fdlc background``); "" for none
@@ -166,8 +176,9 @@ class PreprocessConfig:
         fps = int(self.fps) if float(self.fps).is_integer() else self.fps
         return {"description": self.description, "size": self.size, "fps": fps, "crf": self.crf,
                 "preset": self.preset, "scale_flags": self.scale_flags, "raw_only": self.raw_only,
-                "channels": self.channels, "stabilize": self.stabilize, "frame_log": self.frame_log,
-                "underlay": self.underlay, "floor_max": self.floor_max, "animal_diff": self.animal_diff}
+                "channels": self.channels, "invert": self.invert, "stabilize": self.stabilize,
+                "frame_log": self.frame_log, "underlay": self.underlay, "floor_max": self.floor_max,
+                "animal_diff": self.animal_diff}
 
     @property
     def piped(self) -> bool:
@@ -217,7 +228,7 @@ def parse_config(table: dict[str, Any], *, name: str) -> PreprocessConfig:
     if flags not in SCALE_FLAGS:
         problems.append(f"scale_flags: {flags!r} is not one of {', '.join(SCALE_FLAGS)}")
     switches = {}
-    for key in ("raw_only", "stabilize", "frame_log"):
+    for key in ("raw_only", "invert", "stabilize", "frame_log"):
         switches[key] = table.get(key, getattr(base, key))
         if not isinstance(switches[key], bool):
             problems.append(f"{key}: {switches[key]!r} is not true or false")
@@ -347,11 +358,26 @@ def _input_args(job: Job, config: PreprocessConfig) -> tuple[list[str], str]:
     return [], ""
 
 
+def _pixel_filters(config: PreprocessConfig, *, gray: bool) -> str:
+    """The filters after scaling: to grayscale when ``gray``, then the negative when ``config.invert``.
+
+    Colour is inverted in RGB: ``negate`` keeps YUV in its limited range (16-235),
+    which would leave the negative a few levels off ``255 - value``.
+    """
+    if not config.invert:
+        return ",format=gray" if gray else ""
+    return (",format=gray" if gray else ",format=rgb24") + ",negate"
+
+
 def ffmpeg_command(job: Job, config: PreprocessConfig, target: str | Path | None = None, *,
                    stats: bool = True) -> list[str]:
-    """The ffmpeg command for ``job`` with ``channels = "color"``, writing to ``target`` (default: its output)."""
+    """The ffmpeg command for ``job`` when no frame passes through Python, writing to ``target`` (default: its output).
+
+    That is ``channels`` ``"color"`` or ``"gray"``, inverted or not, without stabilizing, a frame log or an underlay.
+    """
     before_input, retime = _input_args(job, config)
-    vf = f"{retime}scale={config.width}:{config.height}:flags={config.scale_flags}"
+    vf = (f"{retime}scale={config.width}:{config.height}:flags={config.scale_flags}"
+          + _pixel_filters(config, gray=config.channels == "gray"))
     return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-stats" if stats else "-nostats", "-y",
             *before_input, "-i", str(job.source),
             "-map", "0:v:0", "-an", "-vf", vf, "-fps_mode", "passthrough",
@@ -364,23 +390,26 @@ def pipe_commands(job: Job, config: PreprocessConfig, target: str | Path, rate: 
     """The two ffmpeg commands of an encode whose frames pass through Python: ``(decode, encode)``.
 
     The first writes frames at the output size to its stdout -- grayscale for
-    ``channels = "triplet"``, BGR otherwise -- and the second reads frames of that
-    size from its stdin at ``rate`` frames per second: RGB for a triplet, stored
-    with ``libx264rgb``; BGR otherwise, encoded as usual.
+    ``channels = "gray"`` or ``"triplet"``, BGR otherwise, inverted first with
+    ``invert`` -- and the second reads frames of that size from its stdin at
+    ``rate`` frames per second: RGB for a triplet, stored with ``libx264rgb``;
+    grayscale or BGR otherwise, encoded as usual.
     """
     before_input, retime = _input_args(job, config)
-    triplet = config.channels == "triplet"
-    vf = f"{retime}scale={config.width}:{config.height}:flags={config.scale_flags}"
+    triplet, gray = config.channels == "triplet", config.channels != "color"
+    vf = (f"{retime}scale={config.width}:{config.height}:flags={config.scale_flags}"
+          + _pixel_filters(config, gray=gray))
     decode = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostats", *before_input, "-i", str(job.source),
               "-map", "0:v:0", "-an", "-vf", vf, "-fps_mode", "passthrough",
-              "-f", "rawvideo", "-pix_fmt", "gray" if triplet else "bgr24", "pipe:1"]
+              "-f", "rawvideo", "-pix_fmt", "gray" if gray else "bgr24", "pipe:1"]
     if triplet:
         codec = ["-c:v", "libx264rgb", "-pix_fmt", "rgb24"]
     else:
         codec = ["-c:v", "libx264", "-pix_fmt", "yuv420p"]
     codec += ["-crf", str(config.crf), "-preset", config.preset]
+    frame_fmt = "rgb24" if triplet else "gray" if gray else "bgr24"
     encode = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-stats" if stats else "-nostats", "-y",
-              "-f", "rawvideo", "-pix_fmt", "rgb24" if triplet else "bgr24", "-s", config.size, "-r", rate,
+              "-f", "rawvideo", "-pix_fmt", frame_fmt, "-s", config.size, "-r", rate,
               "-i", "pipe:0", *codec, "-movflags", "+faststart", str(target)]
     return decode, encode
 
@@ -502,7 +531,7 @@ def frame_log_path(output: str | Path) -> Path:
 
 
 def _processed_frames(frames, config: PreprocessConfig, log_rows: list | None, underlay=None):
-    """Stabilize ``frames`` (BGR, or grayscale for a triplet), put ``underlay``'s floor under them, and
+    """Stabilize ``frames`` (BGR, or grayscale for gray and triplet), put ``underlay``'s floor under them, and
     record each one's row in ``log_rows``."""
     import cv2
 
@@ -533,7 +562,8 @@ def _processed_frames(frames, config: PreprocessConfig, log_rows: list | None, u
 
 
 def _median_of_job(job: Job, config: PreprocessConfig):
-    """The median background of a job's video at the output size, from up to :data:`MEDIAN_FRAMES` frames.
+    """The median background of a job's video at the output size, from up to :data:`MEDIAN_FRAMES` frames,
+    inverted with ``config.invert`` as the frames are.
 
     Every 5th frame is decoded (raw streams cannot seek); when more than twice the
     cap are held, every other one is dropped and the stride doubled, so the frames
@@ -545,7 +575,7 @@ def _median_of_job(job: Job, config: PreprocessConfig):
 
     before_input, retime = _input_args(job, config)
     vf = (f"{retime}scale={config.width}:{config.height}:flags={config.scale_flags},"
-          "select=not(mod(n\\,5)),format=gray")
+          "select=not(mod(n\\,5))" + _pixel_filters(config, gray=True))
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostats", *before_input, "-i", str(job.source),
            "-map", "0:v:0", "-an", "-vf", vf, "-fps_mode", "passthrough",
            "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
@@ -586,7 +616,8 @@ def _encode_piped(job: Job, config: PreprocessConfig, target: Path, *, stats: bo
     rate = f"{config.fps:g}" if job.raw else (_source_rate(job.source) or f"{config.fps:g}")
     decode_cmd, encode_cmd = pipe_commands(job, config, target, rate, stats=stats)
     triplet = config.channels == "triplet"
-    shape = (config.height, config.width) if triplet else (config.height, config.width, 3)
+    gray = config.channels != "color"
+    shape = (config.height, config.width) if gray else (config.height, config.width, 3)
     size = int(np.prod(shape))
     decoder = subprocess.Popen(decode_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     encoder = subprocess.Popen(encode_cmd, stdin=subprocess.PIPE)
@@ -683,8 +714,10 @@ def run_job(job: Job, config: PreprocessConfig, *, check_frames: bool = True,
 def describe(config: PreprocessConfig) -> str:
     """One line: what a configuration does."""
     what = "raw streams only" if config.raw_only else "raw streams and container videos"
-    pixels = ("triplet: grayscale previous/frame/next in red/green/blue" if config.channels == "triplet"
-              else "color")
+    pixels = {"triplet": "triplet: grayscale previous/frame/next in red/green/blue",
+              "gray": "grayscale"}.get(config.channels, "color")
+    if config.invert:
+        pixels += ", inverted"
     if config.stabilize:
         pixels += ", stabilized"
     if config.underlay:
