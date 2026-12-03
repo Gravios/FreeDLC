@@ -231,7 +231,7 @@ def video_size(project, video_id: str, video: Path | None, kind: str | None) -> 
 
 def propose_labels(
     project, video_id: str, poses, frames: dict[str, int], *, scale: tuple[float, float],
-    min_likelihood: float,
+    min_likelihood: float, relabel: bool = False,
 ) -> tuple[Path, int]:
     """Propose a run's predicted positions for ``frames`` as markers to adjust in napari.
 
@@ -239,7 +239,7 @@ def propose_labels(
     long-form pose DataFrame). Positions are multiplied by ``scale`` -- run-video
     pixels to original pixels, which the annotator shows -- and a marker below
     ``min_likelihood`` is left unplaced; each keeps its likelihood. Frames that
-    already hold a label are skipped.
+    already hold a label are skipped, unless ``relabel`` (their labels are not touched).
 
     They go to ``proposals.parquet`` beside ``labels.parquet``, which they do not
     touch: napari shows them as a layer of their own and they become labels only when
@@ -256,7 +256,7 @@ def propose_labels(
 
     migrate_staging(project, video_id)  # labels an earlier version left in its staging count too
     labeled = labeled_frame_names(project, video_id)
-    by_frame = {f: name for name, f in frames.items() if name not in labeled}
+    by_frame = {f: name for name, f in frames.items() if relabel or name not in labeled}
     picked = poses[poses["frame"].isin(list(by_frame))].copy()
     if project.config.multi_animal:  # model slots idv0, idv1, ... -> the project's individuals
         slots = [i for i in dict.fromkeys(picked["individual"]) if i != SINGLE]

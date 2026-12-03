@@ -139,6 +139,35 @@ def test_labeled_frames_are_skipped_and_the_model_is_not_run_for_none():
 
         code, out = _run_cli(["propose", "clip", "--image", "img0005.png", "--project", str(proj.root)])
         assert code == 0 and "img0005.png already labeled; proposals are for unlabeled frames" in out
+        assert "--relabel" in out
+
+
+def test_relabel_proposes_for_labeled_frames_and_leaves_their_labels():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        proj = _project(d)
+        _model(proj, d, "m1", "processed")
+        labels = pd.DataFrame({"image": "img0005.png", "individual": "single", "bodypart": BODYPARTS,
+                               "x": [1.0, 2.0], "y": [3.0, 4.0]})
+        write_labels_parquet(labels, proj.layout.labels_parquet("clip"))
+        seen = []
+        summary = prop.propose_frames(proj, "clip", images=["img0005.png"], relabel=True, _run=_fake_run(seen))
+
+        assert seen == [("m1", [proj.layout.frames_dir("clip", "processed") / "img0005.png"])]   # processed frame
+        assert summary["labeled"] == ["img0005.png"] and summary["relabel"] and summary["placed"] == 1
+        proposals = read_proposals(proj, "clip").set_index(["image", "bodypart"])
+        assert tuple(proposals.loc[("img0005.png", "snout"), ["x", "y"]]) == (20.0, 40.0)   # scaled to original
+        saved = pd.read_parquet(proj.layout.labels_parquet("clip"))
+        assert sorted(saved["x"]) == [1.0, 2.0]                                               # labels untouched
+
+        real = prop.run_model
+        prop.run_model = lambda bundle, paths, device=None: _fake_run([])(bundle, paths)
+        try:
+            code, out = _run_cli(["propose", "clip", "--image", "img0005.png", "--relabel",
+                                  "--project", str(proj.root)])
+        finally:
+            prop.run_model = real
+        assert code == 0 and "already labeled" not in out and "proposed 1 marker(s) on img0005.png" in out
 
 
 def test_a_frame_whose_markers_are_all_unsure_says_how_to_place_them():

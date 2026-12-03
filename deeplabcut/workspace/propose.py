@@ -9,7 +9,9 @@ on screen in napari, which napari-freedlc's **Label with fdlc** button does -- a
 writes the positions as proposals, as ``extract --from-run`` does
 (:func:`~.refine.propose_labels`): ``proposals.parquet`` beside ``labels.parquet``,
 in original pixels and with their likelihoods, to be checked in napari and accepted
-by saving the proposals layer. Frames that already hold labels are skipped.
+by saving the proposals layer. Frames that already hold labels are skipped, unless
+``relabel`` asks for them too (napari's button does: it replaces the frame's markers
+with the model's; the saved labels change only when napari saves them).
 
 The model runs on the frame set it was trained on (its card's ``frames``; for a
 model that does not say, the processed frames when the video has a processed
@@ -97,17 +99,21 @@ def propose_frames(
     model_id: str | None = None,
     min_likelihood: float | None = None,
     device: str | None = None,
+    relabel: bool = False,
     _run=None,
 ) -> dict:
     """Run a model on some of ``video_id``'s extracted frames and propose its positions.
 
     ``images`` names the frames (``img0042.png``) and ``frames`` gives their numbers;
     they must be extracted already. A marker below ``min_likelihood`` (default: the
-    pcutoff labeled videos are drawn at) is left unplaced. ``_run`` is injected so the
-    orchestration can be tested without torch.
+    pcutoff labeled videos are drawn at) is left unplaced. Frames that already hold
+    labels are skipped, unless ``relabel``: then they are proposed too, and their labels
+    are left as they are. ``_run`` is injected so the orchestration can be tested
+    without torch.
 
     Returns a summary dict: ``model`` (id), ``frames`` (the names asked for),
-    ``labeled`` (of those, frames already labeled and skipped), ``placed`` (markers),
+    ``labeled`` (of those, frames already labeled: skipped, unless ``relabel``),
+    ``relabel``, ``placed`` (markers),
     ``min_likelihood`` (the cutoff used), ``target`` (``proposals.parquet``, or None
     when nothing was proposed).
 
@@ -132,10 +138,10 @@ def propose_frames(
     bundle = resolve_model(project, model_id)
     min_likelihood = DEFAULT_PCUTOFF if min_likelihood is None else min_likelihood
     summary = {"model": bundle.card.model_id, "frames": sorted(wanted), "placed": 0, "target": None,
-               "min_likelihood": min_likelihood}
+               "min_likelihood": min_likelihood, "relabel": relabel}
     labeled = labeled_frame_names(project, video_id)
     summary["labeled"] = sorted(set(wanted) & labeled)
-    todo = {name: number for name, number in wanted.items() if name not in labeled}
+    todo = {name: number for name, number in wanted.items() if relabel or name not in labeled}
     if not todo:
         return summary
 
@@ -156,6 +162,7 @@ def propose_frames(
     poses = (_run or run_model)(bundle, paths, device=device)
     numbers = list(todo.values())
     poses = poses.assign(frame=poses["frame"].map(lambda position: numbers[int(position)]))
-    target, placed = propose_labels(project, video_id, poses, todo, scale=scale, min_likelihood=min_likelihood)
+    target, placed = propose_labels(project, video_id, poses, todo, scale=scale, min_likelihood=min_likelihood,
+                                    relabel=relabel)
     summary.update(placed=placed, target=str(target))
     return summary

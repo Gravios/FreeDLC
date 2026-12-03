@@ -608,6 +608,7 @@ def cmd_propose(args) -> int:
         summary = propose_frames(
             project, video_id, images=args.images or (), frames=args.frames or (), model_id=args.model_id,
             min_likelihood=0.0 if args.propose_all else args.pcutoff, device=args.device,
+            relabel=args.relabel,
         )
     except (FileNotFoundError, ValueError, OSError) as err:
         print(err)
@@ -615,10 +616,11 @@ def cmd_propose(args) -> int:
     except ImportError as err:  # torch, or pyarrow
         print(f"cannot run the model: {err}")
         return 2
-    if summary["labeled"]:
-        print(f"{video_id}: {', '.join(summary['labeled'])} already labeled; proposals are for unlabeled frames")
+    if summary["labeled"] and not summary["relabel"]:
+        print(f"{video_id}: {', '.join(summary['labeled'])} already labeled; proposals are for unlabeled frames "
+              "(--relabel proposes for them too)")
     if summary["target"] is not None:
-        todo = [name for name in summary["frames"] if name not in summary["labeled"]]
+        todo = [name for name in summary["frames"] if summary["relabel"] or name not in summary["labeled"]]
         line = (f"{video_id}: model {summary['model']} proposed {summary['placed']} marker(s) on "
                 f"{', '.join(todo)} -> {summary['target']}")
         if not summary["placed"]:
@@ -1597,6 +1599,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pcutoff", type=float, default=None,
                    help="likelihood a marker needs to be placed (default: 0.6, as labeled videos draw)")
     p.add_argument("--all", action="store_true", dest="propose_all", help="place every marker, however unsure")
+    p.add_argument("--relabel", action="store_true",
+                   help="propose for frames that already hold labels too (their saved labels are not changed; "
+                        "napari's Label frame with fdlc replaces the frame's markers with these)")
     p.add_argument("--device", default=None, help="torch device (default: cuda when available, else cpu)")
     p.set_defaults(func=cmd_propose)
 

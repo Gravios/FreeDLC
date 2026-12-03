@@ -838,15 +838,16 @@ markers"), without needing an analyze run of the whole video. The model runs on 
 frame set it was trained on (the processed frames, by default), and its markers are
 scaled to original pixels. `--pcutoff` sets the likelihood a marker needs to be
 placed (default 0.6), `--all` places every marker. A frame that already holds labels
-is left alone: proposals are for frames not labeled yet.
+is left alone: proposals are for frames not labeled yet. `--relabel` proposes for
+labeled frames too; their saved labels are not changed by it.
 
 In napari, a workspace video's Keypoint controls have a **Label frame with fdlc**
 button, also on **Shift+L** (rebindable in *Customize shortcuts…*). It runs
-`fdlc propose` on the frame on screen, in the background, and adds
-the markers to the video's proposals layer -- other frames' proposals, and edits to
-them not saved yet, are kept. Correct them, then save the proposals layer to accept
-them. The button needs FreeDLC installed: napari uses the `fdlc` on its `PATH`, or
-FreeDLC in its own Python environment.
+`fdlc propose --relabel` on the frame on screen, in the background, and replaces
+that frame's markers in the video's labels layer with the model's, as one undo step
+(Ctrl+Z brings yours back; when the model places no marker, yours stay). Correct
+them, then save the labels. The button needs FreeDLC installed: napari uses the `fdlc`
+on its `PATH`, or FreeDLC in its own Python environment.
 
 ## Markers from elsewhere: `import labels` and `import run`
 
