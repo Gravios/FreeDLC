@@ -198,6 +198,45 @@ def test_what_cannot_be_proposed_is_said():
         assert code == 2 and "name a frame" in out
 
 
+def test_a_model_imported_from_another_project_proposes_and_keeps_its_training_list():
+    import json
+
+    from deeplabcut.workspace.manifest import write_manifest
+
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        rats = _project(d / "rats")
+        bundle = _model(rats, d, "m1", "processed")
+        bundle.card.train_run_id = "r1"  # trained before bundles listed their frames: the run says
+        write_manifest(bundle.path / "model.toml", bundle.card.to_dict())
+        annotations = rats.layout.run_dir("train", "r1") / "dataset" / "annotations"
+        annotations.mkdir(parents=True)
+        (annotations / "train.json").write_text(json.dumps({"images": [{"file_name": "clip/img0005.png"}]}))
+        mice = _project(d / "mice")
+        root = str(mice.root)
+
+        code, out = _run_cli(["models", root, "--import", str(rats.root)])
+        assert code == 0 and "imported model m1" in out and "trained on 1 frame(s)" in out, out
+        imported = ws.ModelBundle.from_project(mice, "m1")
+        assert imported.train_frames() == ["clip/img0005.png"]  # without the rats' project
+        assert not any(p.name.endswith(".part") for p in mice.layout.models_dir.iterdir())
+        assert mice.models() == ["m1"] and out.rstrip().endswith("bottom-up")
+
+        seen = []
+        summary = prop.propose_frames(mice, "clip", images=["img0015.png"], _run=_fake_run(seen))
+        assert summary["model"] == "m1" and seen and seen[0][0] == "m1"
+
+        code, out = _run_cli(["models", root, "--import", str(rats.layout.model_dir("m1"))])
+        assert code == 2 and "already has model m1" in out
+        other = ws.Project.create(d / "other", task="reach", bodyparts=["nose"])
+        code, out = _run_cli(["models", str(other.root), "--import", str(rats.root)])
+        assert code == 2 and "this project labels nose" in out
+        code, out = _run_cli(["models", root, "--import", str(rats.root), "--model-id", "m9"])
+        assert code == 2 and "has no model m9" in out
+        code, out = _run_cli(["models", root, "--model-id", "m1"])
+        assert code == 2 and "with --import" in out
+
+
 if __name__ == "__main__":
     passed = 0
     for name, fn in sorted(globals().items()):

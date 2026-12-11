@@ -25,7 +25,7 @@ from .manifest import read_manifest, write_manifest
 from .schema import ModelCard
 from .util import code_version, materialize
 
-__all__ = ["ModelBundle", "TRAIN_FRAMES", "dataset_train_frames"]
+__all__ = ["ModelBundle", "TRAIN_FRAMES", "dataset_train_frames", "import_model"]
 
 #: file in a bundle listing the frames the model was trained on
 TRAIN_FRAMES = "train_frames.txt"
@@ -386,3 +386,68 @@ class ModelBundle:
             device=device,
             **kwargs,
         )
+
+
+def import_model(project, source: str | Path, *, model_id: str | None = None) -> ModelBundle:
+    """Copy a model from elsewhere into ``project``'s ``models/``; return the new bundle.
+
+    ``source`` is a bundle directory (``.../models/<model_id>``) or another project's
+    root, whose latest model -- or ``model_id`` -- is taken. The bundle is copied whole,
+    with linked snapshots read through, so it no longer depends on the source. A model
+    trained before bundles listed their training frames gets ``train_frames.txt`` from
+    its training run in the source project, so ``train --from-model`` can use it; its
+    frames are those of the source's videos, which this project does not have, so a
+    model fine-tuned from it trains on this project's labels alone.
+
+    Raises:
+        FileNotFoundError: no bundle at ``source``, or no such model in that project.
+        FileExistsError: ``project`` already has a model with that id.
+        ValueError: the model's bodyparts are not this project's.
+    """
+    import shutil
+
+    from .project import Project
+
+    source = Path(source).expanduser()
+    if source.name == "project.toml":
+        source = source.parent
+    source_project = None
+    if (source / "model.toml").is_file():
+        if model_id is not None and model_id != source.name:
+            raise ValueError(f"{source} is model {source.name}, not {model_id}")
+        bundle = ModelBundle.open(source)
+        if source.parent.name == "models" and (source.parent.parent / "project.toml").is_file():
+            source_project = Project.open(source.parent.parent)
+    elif (source / "project.toml").is_file():
+        source_project = Project.open(source)
+        models = source_project.models()
+        if not models:
+            raise FileNotFoundError(f"{source} has no models")
+        model_id = model_id or models[-1]  # ids sort oldest first
+        if model_id not in models:
+            raise FileNotFoundError(f"{source} has no model {model_id} (it has: {', '.join(models)})")
+        bundle = ModelBundle.from_project(source_project, model_id)
+    else:
+        raise FileNotFoundError(f"{source} is neither a model bundle (model.toml) nor a project (project.toml)")
+
+    wanted = list(project.config.bodyparts)
+    if list(bundle.card.bodyparts) != wanted:
+        raise ValueError(f"model {bundle.card.model_id} labels {', '.join(bundle.card.bodyparts)}; "
+                         f"this project labels {', '.join(wanted)}")
+    dest = Layout(project.root).model_dir(bundle.card.model_id)
+    if dest.exists():
+        raise FileExistsError(f"this project already has model {bundle.card.model_id} ({dest})")
+
+    partial = dest.with_name(f".{dest.name}.part")
+    shutil.rmtree(partial, ignore_errors=True)
+    try:
+        shutil.copytree(bundle.path, partial, symlinks=False)  # snapshots linked into runs are read through
+        copied = ModelBundle.open(partial)
+        if not copied.train_frames_path.is_file():
+            frames = bundle.train_frames(source_project)
+            if frames is not None:
+                copied.write_train_frames(frames)
+        partial.rename(dest)
+    finally:
+        shutil.rmtree(partial, ignore_errors=True)
+    return ModelBundle.open(dest)

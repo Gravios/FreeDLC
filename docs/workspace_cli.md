@@ -34,7 +34,7 @@ Installation is described in the [README](../README.md#install).
 | `propose <video> --image NAME --project P` | the latest model's markers for that frame, to check in napari (napari's **Label frame with fdlc**) |
 | `purge --unlabeled-frames` / `--labeled-videos` | remove extracted frames with no marker placed, or the labeled videos of analyze runs |
 | `train <project>` | train a model on the labeled frames |
-| `models <project>` | the trained model bundles |
+| `models <project>` | the trained model bundles; `--import` copies one in from another project |
 | `evaluate <project> <model_id>` | pixel error against the annotations |
 | `compare A B` | two models on the labeled frames neither trained on, or two `apply` runs with each other |
 | `apply <videos...>` | run a model on videos (`--project` + `--model-id`, or `--model <bundle>`) |
@@ -606,6 +606,24 @@ lists the frames it trained on in `models/<model_id>/train_frames.txt`; a model
 trained before that file existed is read from its training run's dataset
 (`runs/train/<run_id>/dataset/annotations/train.json`). If neither is there,
 training stops and asks for `--train-list`.
+
+### A model from another project: `models --import`
+
+```bash
+fdlc models --import ../rats                            # that project's latest model
+fdlc models --import ../rats --model-id 20261008-180121-f8c7c7
+fdlc models --import ../rats/models/20261008-180121-f8c7c7
+```
+
+Models are found in the project's own `models/`. To label black mice with a model
+trained on white rats in another project, import it: the bundle is copied whole
+(snapshots linked into the other project's runs are read through), so it no
+longer depends on that project. Its markers must be this project's, in the same
+order. After that `propose`, napari's Label frame with fdlc (`--model-id`, or the
+latest model), `apply` and `train --from-model` use it like a model trained here.
+A model listing no training frames gets `train_frames.txt` from its training run
+in the other project. Those frames are the other project's, so a model continued
+from it here trains, and is tested, on this project's labels alone.
 
 ### Keeping frames out of the test set
 

@@ -702,7 +702,25 @@ def cmd_info(args) -> int:
 
 
 def cmd_models(args) -> int:
-    project = _open_project(args.project)
+    try:
+        project = _open_project(args.project)
+    except (FileNotFoundError, ValueError) as err:
+        print(err)
+        return 2
+    if args.import_source is not None:
+        from .model_bundle import import_model
+
+        try:
+            bundle = import_model(project, args.import_source, model_id=args.model_id)
+        except (FileNotFoundError, FileExistsError, ValueError, OSError) as err:
+            print(err)
+            return 2
+        frames = bundle.train_frames()
+        print(f"imported model {bundle.card.model_id} -> {bundle.path}"
+              + (f" (trained on {len(frames)} frame(s) of its own project)" if frames is not None else ""))
+    elif args.model_id is not None:
+        print("--model-id names the model to take with --import")
+        return 2
     for model_id in project.models():
         card = ModelBundle.from_project(project, model_id).card
         parts = [model_id, card.architecture, "top-down" if card.top_down else "bottom-up"]
@@ -1553,8 +1571,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
     p.set_defaults(func=cmd_info)
 
-    p = sub.add_parser("models", help="list model bundles")
+    p = sub.add_parser("models", help="list model bundles, or import one from another project")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
+    p.add_argument("--import", dest="import_source", metavar="SOURCE", default=None,
+                   help="copy a model into this project: a bundle folder (<project>/models/<id>), or another "
+                        "project, whose latest model -- or --model-id -- is taken; then propose, apply and "
+                        "train --from-model can use it")
+    p.add_argument("--model-id", dest="model_id", default=None, help="with --import: the model of that project")
     p.set_defaults(func=cmd_models)
 
     p = sub.add_parser("add-video", help="register one or more source videos (files, folders, or globs)")
