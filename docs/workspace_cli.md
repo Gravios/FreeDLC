@@ -472,6 +472,7 @@ Training uses every video that has a `labels.parquet`.
 | `--device` | auto | e.g. `cuda:0`, `cpu` |
 | `--rotate180 [P]` | off | also turn images by 180 degrees, with probability P (0.5 if not given); see Augmentation |
 | `--heatmap-radius PX` | `17` | radius of the heatmap targets; see "Heatmap radius" |
+| `--mask-unlabeled [W]` | off | markers not labeled in a frame are left out of the loss (or weighed by W) instead of taught as absent; see "Markers labeled in some frames only" |
 
 ### Which resolution: `--frames`
 
@@ -701,6 +702,32 @@ target covers less of it. The radius is recorded in the run's `run.toml` and in
 `pose.yaml`, and listed by `--verbose`. Compare a model trained with another
 radius to the current one with `fdlc compare` (see "Compare two models or two
 runs").
+
+### Markers labeled in some frames only: `--mask-unlabeled`
+
+```bash
+fdlc train --mask-unlabeled          # unlabeled markers left out of the loss
+fdlc train --mask-unlabeled 0.1      # weighed by 0.1 (DeepLabCut's gradient_masking default)
+```
+
+A marker that a frame's labels leave out is, by default, taught as absent: its
+heatmap target is all zeros, at full weight. That is right when the marker is
+hidden and you labeled everything you could see. It is wrong when the marker is
+visible but unknown -- paws placed from a pressure plate are known only while on
+the floor, and markers added to a project are missing from every frame labeled
+before. Taught as absent there, the model learns to miss them.
+
+`--mask-unlabeled` sets DeepLabCut's `gradient_masking` on the pose heads: in a
+frame where a marker is not labeled, its whole heatmap is weighed by `W` (default
+0, left out) instead of 1. The marker is then learned only from the frames that
+label it. The price is that the model no longer learns from those frames that the
+marker is *not* somewhere, so give it enough labeled frames, hidden ones included
+where you can tell.
+
+In a multi-animal project it needs a top-down model (`--detector-epochs`):
+bottom-up, a marker missing on one animal would mask it on all of them. A model
+continued with `--from-model` can use it too. The setting is in `run.toml`'s
+training config and in `--verbose`'s log.
 
 ## Evaluate
 
@@ -1212,6 +1239,30 @@ fdlc train ws
 
 You annotate on full-resolution frames; the model learns from, and is later run
 on, the downscaled video.
+
+### Adding markers known only in some frames (paws from a pressure plate)
+
+New markers need a new model: `--from-model` needs the same markers. Paw
+positions from Mufasa's `scripts/tactile_paws.py` (`<stem>.cam1-triplet.paws.fdlc.parquet`,
+markers `paw_LF`, `paw_RF`, `paw_LH`, `paw_RH`) exist only while a paw is on the
+floor, so the frames say nothing about a paw in the air:
+
+```bash
+# 1. add paw_LF paw_RF paw_LH paw_RH to `bodyparts` in ws/project.toml (and edges, if wanted)
+# 2. the paws at frames already labeled, then at new frames spread over the plate sessions
+fdlc import labels plates/*.paws.fdlc.parquet --project ws --labeled-frames --dry-run
+fdlc import labels plates/*.paws.fdlc.parquet --project ws --labeled-frames
+fdlc import labels plates/*.paws.fdlc.parquet --project ws -n 40
+# 3. check them, and label paws in the air where you can (napari: Shift+L proposes the rest)
+fdlc annotate <video_id> --project ws
+# 4. a new model; paws not labeled in a frame are left out of the loss, not taught as absent
+fdlc train ws --mask-unlabeled --rotate180 --epochs 200
+```
+
+Without `--mask-unlabeled`, every frame labeled before the paws were added, and
+every frame with a paw in the air, would teach the model that the paws are not
+there. The plates tie each paw to the right foot (132 of 141 against blind labels
+on five sessions); check the frames in `annotate` before training.
 
 ### Train at the original resolution
 

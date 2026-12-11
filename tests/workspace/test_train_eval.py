@@ -329,6 +329,27 @@ def test_fine_tune_schedule_starts_lower_and_steps_down_late():
     assert _fine_tune_schedule(other, 50) is None and other["runner"]["optimizer"]["params"]["lr"] == 1e-3
 
 
+def test_unlabeled_markers_are_masked_on_every_pose_head():
+    from deeplabcut.workspace.native_train import set_unlabeled_weight
+
+    cfg = {"model": {"heads": {
+        "bodypart": {"target_generator": {"type": "HeatmapGaussianGenerator", "pos_dist_thresh": 17}},
+        "identity": {"target_generator": {"type": "HeatmapPlateauGenerator", "pos_dist_thresh": 17,
+                                          "gradient_masking": False}},
+    }}, "detector": {"model": {"pos_dist_thresh": 17}}}
+    assert set_unlabeled_weight(cfg, 0.0) == 2
+    for head in cfg["model"]["heads"].values():
+        assert head["target_generator"]["gradient_masking"] is True
+        assert head["target_generator"]["background_weight"] == 0.0
+    assert "gradient_masking" not in cfg["detector"]["model"]               # a detector is left alone
+    try:
+        set_unlabeled_weight({"model": {"heads": {"bodypart": {"target_generator": {"type": "SimCC"}}}}}, 0.0)
+    except ValueError as err:
+        assert "no heatmap targets" in str(err)
+    else:
+        raise AssertionError("expected ValueError")
+
+
 def test_heatmap_radius_is_set_on_every_pose_head():
     from deeplabcut.workspace.native_train import set_heatmap_radius
 

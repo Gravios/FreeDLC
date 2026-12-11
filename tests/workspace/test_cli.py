@@ -493,6 +493,17 @@ def test_train_dispatch(monkeypatch):
         code, out = _run(["train", str(proj.root), "--heatmap-radius", "0"])
         assert code == 2 and "--heatmap-radius is a number of pixels above 0, got 0" in out
 
+        def masked(project, config, backend, **kw):
+            seen["unlabeled"] = config.unlabeled_weight
+            return _FakeBundle()
+
+        monkeypatch.setattr(cli, "train_model", masked)
+        for argv, expected in ((["--mask-unlabeled"], 0.0), (["--mask-unlabeled", "0.1"], 0.1), ([], None)):
+            code, _ = _run(["train", str(proj.root), *argv])
+            assert code == 0 and seen["unlabeled"] == expected
+        code, out = _run(["train", str(proj.root), "--mask-unlabeled", "1"])
+        assert code == 2 and "--mask-unlabeled is a loss weight from 0 up to 1, got 1" in out
+
 
 def test_evaluate_dispatch(monkeypatch):
     with tempfile.TemporaryDirectory() as d:

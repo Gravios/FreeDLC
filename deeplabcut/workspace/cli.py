@@ -1229,6 +1229,14 @@ def cmd_train(args) -> int:
     if args.heatmap_radius is not None and not args.heatmap_radius > 0:
         print(f"--heatmap-radius is a number of pixels above 0, got {args.heatmap_radius:g}")
         return 2
+    if args.mask_unlabeled is not None:
+        if not 0.0 <= args.mask_unlabeled < 1.0:
+            print(f"--mask-unlabeled is a loss weight from 0 up to 1, got {args.mask_unlabeled:g}")
+            return 2
+        if project.config.multi_animal and not args.detector_epochs:
+            print("--mask-unlabeled needs a top-down model in a multi-animal project (--detector-epochs): "
+                  "bottom-up, a marker missing on one animal would mask it on all of them")
+            return 2
     net, epochs = args.net, args.epochs
     if args.from_model:  # continue a model: its architecture, and a shorter run
         source = _open_bundle(project, args.from_model)
@@ -1237,7 +1245,8 @@ def cmd_train(args) -> int:
     config = TrainConfig(net_type=net or "resnet_50", epochs=epochs or 200, batch_size=args.batch_size,
                          detector_epochs=args.detector_epochs, device=args.device,
                          train_fraction=args.train_fraction, seed=args.seed, frames=args.frames,
-                         rotate180=args.rotate180, heatmap_radius=args.heatmap_radius, from_model=args.from_model,
+                         rotate180=args.rotate180, heatmap_radius=args.heatmap_radius,
+                         unlabeled_weight=args.mask_unlabeled, from_model=args.from_model,
                          train_list=str(Path(args.train_list).resolve()) if args.train_list else None)
     try:  # before a run is opened: a frame set the labels cannot be put on, or a model that does not fit
         project.check_frames(project.annotated_videos(), config.frames)
@@ -1785,6 +1794,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--heatmap-radius", type=float, default=None, dest="heatmap_radius", metavar="PX",
                    help="radius of the heatmap targets in pixels of the training image, after augmentation "
                         "(default: DeepLabCut's 17); the Gaussian's standard deviation is 2/3 of it")
+    p.add_argument("--mask-unlabeled", type=float, nargs="?", const=0.0, default=None, dest="mask_unlabeled",
+                   metavar="W", help="markers not labeled in a frame are left out of the loss (W: weigh them by W "
+                                     "instead, below 1) rather than taught as absent: for markers known only "
+                                     "in some frames, such as paws from a pressure plate")
     p.add_argument("--device")
     p.add_argument("--frames", choices=Layout.VIDEO_KINDS[::-1], default="processed",
                    help="frame set to train on; labels are converted into its pixel space "

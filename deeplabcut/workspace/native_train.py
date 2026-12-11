@@ -156,6 +156,41 @@ def set_heatmap_radius(model_cfg, radius: float) -> int:
     return found
 
 
+def set_unlabeled_weight(model_cfg, weight: float) -> int:
+    """Weigh the heatmap loss of markers not labeled in a frame by ``weight``; return how many heads.
+
+    By default a marker missing from a frame's labels is a target of zeros at full
+    weight: the model is taught that the marker is not there. That is right for a
+    marker that is hidden, and wrong for one that is visible but was not labeled --
+    paws placed from a pressure plate, which are known only while on the floor, or
+    markers added to a project whose older frames lack them. DeepLabCut's
+    ``gradient_masking`` weighs such a marker's whole heatmap by ``background_weight``
+    instead; 0 leaves it out of the loss. Only the pose model's heads are changed.
+
+    Raises:
+        ValueError: if the model has no heatmap head.
+    """
+    found = 0
+
+    def walk(node) -> None:
+        nonlocal found
+        if hasattr(node, "items"):
+            if "pos_dist_thresh" in node:
+                node["gradient_masking"] = True
+                node["background_weight"] = float(weight)
+                found += 1
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(model_cfg["model"]["heads"])
+    if not found:
+        raise ValueError("this architecture's heads have no heatmap targets to mask")
+    return found
+
+
 def read_frame_list(path) -> list[str]:
     """Frames named in a training-list file: ``<video_id>/<image>`` per line, ``#`` comments.
 
@@ -288,6 +323,9 @@ def train_in_workspace(project, run, config) -> Path:
     if config.heatmap_radius is not None:
         set_heatmap_radius(loader.model_cfg, config.heatmap_radius)
         files_log.info("heatmap radius: %g px (default %d)", config.heatmap_radius, DEFAULT_HEATMAP_RADIUS)
+    if config.unlabeled_weight is not None:
+        set_unlabeled_weight(loader.model_cfg, config.unlabeled_weight)
+        files_log.info("unlabeled markers: loss weight %g (default 1: taught as absent)", config.unlabeled_weight)
     if config.rotate180:
         loader.model_cfg["data"]["train"]["rotate180"] = float(config.rotate180)
         files_log.info("augmentation: half turn with probability %g", config.rotate180)

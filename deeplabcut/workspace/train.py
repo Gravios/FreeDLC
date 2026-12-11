@@ -56,6 +56,9 @@ class TrainConfig:
     #: radius of the heatmap targets, in pixels of the network's input image
     #: (``None``: DeepLabCut's default of 17; see native_train.set_heatmap_radius)
     heatmap_radius: float | None = None
+    #: weight of the heatmap loss for markers not labeled in a frame (``None``: full
+    #: weight, i.e. taught as absent; 0: left out; see native_train.set_unlabeled_weight)
+    unlabeled_weight: float | None = None
     #: id of a model in the project to start from: its weights, with a fresh optimizer
     #: and learning-rate schedule (see native_train.fine_tune_snapshot)
     from_model: str | None = None
