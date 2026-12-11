@@ -76,6 +76,9 @@ def resolve_video_id(project, video: str) -> str:
     candidate = ids.slugify(Path(video).stem)
     if project.has_video(candidate):
         return candidate
+    by_key = [v for v in project.videos() if ids.name_key(v) == candidate]   # an id given by hand
+    if len(by_key) == 1:
+        return by_key[0]
     raise FileNotFoundError(
         f"no registered video matches {video!r} (looked for id {video!r} and {candidate!r}); "
         f"run `fdlc add-video` first"

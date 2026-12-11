@@ -220,14 +220,16 @@ class Project:
         A file belongs to an original when its slugified name is that original's id,
         or the id followed by a suffix: ``Session1_640x360.mp4`` and
         ``Session1-triplet.mp4`` both belong to ``session1``. Where several ids fit,
-        the longest wins, so ``session1-b_640x360.mp4`` goes to ``session1-b``.
+        the longest wins, so ``session1-b_640x360.mp4`` goes to ``session1-b``. An
+        id given by hand is compared in slug form (:func:`~.ids.name_key`), so
+        ``thakorN-wl-rat1-640x360.mp4`` belongs to ``thakorN-wl-rat1``.
 
         Returns:
             ``(pairs, problems)``: the file for each matched video id, and one message
             per file that fits no original or shares its original with another file.
             The pairing is only safe to act on when ``problems`` is empty.
         """
-        originals = self.videos("original")
+        originals = {vid: ids.name_key(vid) for vid in self.videos("original")}
         pairs: dict[str, Path] = {}
         problems: list[str] = []
         for file in sorted(Path(f) for f in files):
@@ -235,11 +237,18 @@ class Project:
                 slug = ids.slugify(file.stem)
             except ValueError:
                 slug = ""
-            fits = [vid for vid in originals if slug == vid or slug.startswith(vid + "-")]
+            fits = [vid for vid, key in originals.items() if slug == key or slug.startswith(key + "-")]
             if not fits:
                 problems.append(f"{file.name}: no original video matches this name")
                 continue
-            vid = max(fits, key=len)
+            longest = max(len(originals[v]) for v in fits)
+            tied = sorted(v for v in fits if len(originals[v]) == longest)
+            if len(tied) > 1:
+                problems.append(f"{file.name}: fits {' and '.join(map(repr, tied))} alike "
+                                "(ids that differ only in case or punctuation); register it with `add-video "
+                                "--processed --video-id`")
+                continue
+            vid = tied[0]
             if vid in pairs:
                 problems.append(f"{file.name}: {vid!r} is already matched by {pairs[vid].name}")
             else:

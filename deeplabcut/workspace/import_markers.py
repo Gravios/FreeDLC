@@ -266,8 +266,9 @@ def find_video(project, source: str | Path, long=None, *, video=None, video_id: 
         if vid is None:
             from . import ids
             slug = ids.slugify(base)
-            fits = [v for v in project.videos("processed") if slug == v or slug.startswith(v + "-")]
-            vid = max(fits, key=len) if fits else None
+            keys = {v: ids.name_key(v) for v in project.videos("processed")}
+            fits = [v for v, k in keys.items() if slug == k or slug.startswith(k + "-")]
+            vid = max(fits, key=lambda v: len(keys[v])) if fits else None
         if vid is None:
             raise ValueError(f"{Path(source).name}: no registered video matches its name ({base}); "
                              "give --video or --video-id")

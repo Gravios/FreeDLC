@@ -59,6 +59,20 @@ _SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 _SLUG_EDGES = re.compile(r"^[-_]+|[-_]+$")
 
 
+def name_key(video_id: str) -> str:
+    """The form a file name is compared with ``video_id`` in: the id slugified.
+
+    Ids made from file names are slugs already, so their key is the id. An id
+    given by hand (``add-video --video-id thakorN-wl-rat1``) can hold capitals or
+    other characters a slug drops; its key is what a file named after it
+    slugifies to, so ``thakorN-wl-rat1-640x360.mp4`` still finds it.
+    """
+    try:
+        return slugify(video_id)
+    except ValueError:
+        return video_id
+
+
 def slugify(name: str) -> str:
     """Reduce an arbitrary name to a filesystem-safe slug.
 

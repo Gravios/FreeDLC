@@ -321,7 +321,11 @@ path after `--register` is taken as a video.
 
 A file belongs to an original when its name is the original's name, optionally
 followed by a suffix: `Session1_640x360.mp4` and `Session1-triplet.mp4` both
-belong to `session1`. The files are taken as a whole. If any of them matches no
+belong to `session1`. Names are compared in slug form -- lower case, every run of
+other characters a hyphen -- so an id given by hand with capitals
+(`add-video --video-id thakorN-wl-rat1`) still finds `thakorN-wl-rat1-640x360.mp4`;
+two ids that differ only in that way (`Rat1`, `rat1`) can't be told apart by name,
+and a file fitting both is listed as a mismatch. The files are taken as a whole. If any of them matches no
 original, or two match the same one, the mismatches are listed and **nothing is
 changed** -- narrow the pattern (`*.cam1-triplet.mp4`, not `*-triplet.mp4`, when
 only the cam1 originals are registered). The originals' own files, so a folder

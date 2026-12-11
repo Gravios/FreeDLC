@@ -335,6 +335,30 @@ def test_videos_register_takes_files_and_skips_the_originals_beside_them():
         assert c3.exists()
 
 
+def test_videos_register_finds_ids_given_by_hand():
+    from deeplabcut.workspace.annotate import resolve_video_id
+    from deeplabcut.workspace.import_markers import find_video
+
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        proj = ws.Project.create(d / "ws", task="reach", bodyparts=["snout"])
+        (src,) = _make_videos(d / "original", ["thakorN-wl-rat1-20260211.cam1.mp4"])
+        code, out = _run(["add-video", str(proj.root), str(src), "--video-id", "thakorN-wl-rat1-20260211"])
+        assert code == 0 and proj.videos() == ["thakorN-wl-rat1-20260211"], out     # the id kept as given
+        (small,) = _make_videos(d / "small", ["thakorN-wl-rat1-20260211.cam1-640x360.mp4"])
+        code, out = _run(["videos", str(proj.root), "--register", str(small)])
+        assert code == 0 and proj.videos("processed") == ["thakorN-wl-rat1-20260211"], out
+        assert resolve_video_id(proj, "/elsewhere/thakorN-wl-rat1-20260211.mp4") == "thakorN-wl-rat1-20260211"
+        pose = d / "thakorN-wl-rat1-20260211.cam1-triplet.fdlc.parquet"
+        assert find_video(proj, pose, kind="processed") == ("thakorN-wl-rat1-20260211", "processed")
+
+        # two ids alike but for case: a file fitting both is refused, not given to one of them
+        (other,) = _make_videos(d / "original2", ["x.mp4"])
+        proj.add_video(other, video_id="ThakorN-wl-rat1-20260211")
+        pairs, problems = proj.match_originals([d / "thakorN-wl-rat1-20260211-triplet.mp4"])
+        assert not pairs and "alike" in problems[0] and "--video-id" in problems[0]
+
+
 def test_videos_notes_processed_frames_and_counts_that_no_longer_fit():
     from deeplabcut.workspace.manifest import write_manifest
     from deeplabcut.workspace.schema import VideoRecord
