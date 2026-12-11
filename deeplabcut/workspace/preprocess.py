@@ -18,6 +18,7 @@ written as plain H.264 MP4 beside it, named after the configuration used:
     raw_only = false      # true: leave videos that are already in a container alone
     channels = "triplet"  # "color": the picture as it is; "gray": grayscale; "triplet": see below
     invert = false        # true: a negative (a dark animal on a light floor becomes a light one on a dark floor)
+    levels = []           # a tone curve [black, white, gamma, lift] after invert, e.g. [0, 255, 2.0, 75]
     stabilize = true      # align every frame to the static scene (autofocus, see below)
     frame_log = true      # write <base>-<config>.csv: sharpness (and alignment) per frame
     underlay = ""         # plates folder from `fdlc background`: replace a dark floor (see below)
@@ -81,6 +82,14 @@ a light animal on a dark floor, as a model trained on light animals expects. It
 comes first, so stabilizing, the underlay (``floor_max``, ``animal_diff`` and the
 video's median background) and triplet stacking all see the inverted picture.
 
+``levels = [black, white, gamma, lift]`` then applies a tone curve to every value
+``v`` (0-255, per channel): ``lift + (255 - lift) * clip((v - black) / (white -
+black), 0, 1) ** gamma``. ``black`` and ``white`` stretch the range kept, a
+``gamma`` above 1 darkens the middle tones (the bedding of an inverted cage) and
+``lift`` raises the blacks so the darkest parts keep some texture. Like ``invert``
+it is applied as the frames are decoded, before everything else but the negative.
+``[]`` applies none.
+
 Colour or gray, inverted or not, without stabilizing, a frame log or an underlay
 is a single ffmpeg; anything else decodes frames into Python (one ffmpeg),
 processes them, and encodes them (another).
@@ -136,7 +145,7 @@ PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "sl
 #: ffmpeg's scaler algorithms worth choosing between
 SCALE_FLAGS = ("bicubic", "bilinear", "area", "lanczos", "neighbor", "spline")
 _KEYS = {"description", "size", "fps", "crf", "preset", "scale_flags", "raw_only", "channels", "invert",
-         "stabilize", "frame_log", "underlay", "floor_max", "animal_diff"}
+         "levels", "stabilize", "frame_log", "underlay", "floor_max", "animal_diff"}
 #: frames the median background of a video is taken from, at most
 MEDIAN_FRAMES = 300
 #: what the colour channels of an output frame hold
@@ -160,6 +169,7 @@ class PreprocessConfig:
     raw_only: bool = False
     channels: str = "color"
     invert: bool = False
+    levels: tuple[float, ...] = ()  # (black, white, gamma, lift), or () for none
     stabilize: bool = False
     frame_log: bool = False
     underlay: str = ""          # plates folder (``fdlc background``); "" for none
@@ -176,7 +186,8 @@ class PreprocessConfig:
         fps = int(self.fps) if float(self.fps).is_integer() else self.fps
         return {"description": self.description, "size": self.size, "fps": fps, "crf": self.crf,
                 "preset": self.preset, "scale_flags": self.scale_flags, "raw_only": self.raw_only,
-                "channels": self.channels, "invert": self.invert, "stabilize": self.stabilize,
+                "channels": self.channels, "invert": self.invert, "levels": [_number(v) for v in self.levels],
+                "stabilize": self.stabilize,
                 "frame_log": self.frame_log, "underlay": self.underlay, "floor_max": self.floor_max,
                 "animal_diff": self.animal_diff}
 
@@ -193,6 +204,29 @@ class PreprocessConfig:
         table = self.to_dict()
         table.update(given)
         return parse_config(table, name=self.name)
+
+
+def _number(value: float) -> int | float:
+    """``value`` as it reads best in TOML: whole numbers without a fraction."""
+    return int(value) if float(value).is_integer() else float(value)
+
+
+def _levels_problem(levels) -> str | None:
+    """What is wrong with a ``levels`` value, or None (``[]`` or ``[black, white, gamma, lift]``)."""
+    if not isinstance(levels, (list, tuple)):
+        return "is not a list [black, white, gamma, lift] (or [] for none)"
+    if not levels:
+        return None
+    if len(levels) != 4 or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in levels):
+        return "needs four numbers [black, white, gamma, lift]"
+    black, white, gamma, lift = levels
+    if not 0 <= black < white <= 255:
+        return "needs 0 <= black < white <= 255"
+    if gamma <= 0:
+        return "needs a gamma above 0"
+    if not 0 <= lift < 255:
+        return "needs 0 <= lift < 255"
+    return None
 
 
 def parse_config(table: dict[str, Any], *, name: str) -> PreprocessConfig:
@@ -235,6 +269,10 @@ def parse_config(table: dict[str, Any], *, name: str) -> PreprocessConfig:
     channels = table.get("channels", base.channels)
     if channels not in CHANNELS:
         problems.append(f"channels: {channels!r} is not one of {', '.join(CHANNELS)}")
+    tone = table.get("levels", list(base.levels))
+    tone_problem = _levels_problem(tone)
+    if tone_problem:
+        problems.append(f"levels: {tone!r} {tone_problem}")
     underlay = table.get("underlay", base.underlay)
     if not isinstance(underlay, str):
         problems.append(f"underlay: {underlay!r} is not a folder path (or \"\" for none)")
@@ -247,6 +285,7 @@ def parse_config(table: dict[str, Any], *, name: str) -> PreprocessConfig:
         raise ValueError(f"preprocess config {name!r}:\n  " + "\n  ".join(problems))
     return PreprocessConfig(name=name, width=width, height=height, fps=float(fps), crf=crf, preset=preset,
                             scale_flags=flags, channels=channels, **switches, underlay=underlay, **levels,
+                            levels=() if tone_problem else tuple(float(v) for v in tone),
                             description=str(table.get("description", "")))
 
 
@@ -358,15 +397,26 @@ def _input_args(job: Job, config: PreprocessConfig) -> tuple[list[str], str]:
     return [], ""
 
 
-def _pixel_filters(config: PreprocessConfig, *, gray: bool) -> str:
-    """The filters after scaling: to grayscale when ``gray``, then the negative when ``config.invert``.
+def _levels_expression(levels) -> str:
+    """The tone curve as an ffmpeg ``lut`` expression of ``val`` (commas escaped for a filter graph)."""
+    black, white, gamma, lift = (f"{_number(v)}" for v in levels)
+    return f"{lift}+(255-{lift})*pow(clip((val-{black})/({white}-{black})\\,0\\,1)\\,{gamma})"
 
-    Colour is inverted in RGB: ``negate`` keeps YUV in its limited range (16-235),
-    which would leave the negative a few levels off ``255 - value``.
+
+def _pixel_filters(config: PreprocessConfig, *, gray: bool) -> str:
+    """The filters after scaling: to grayscale when ``gray``, the negative when ``config.invert``,
+    then the tone curve of ``config.levels``.
+
+    Colour is changed in RGB: ``negate`` and ``lut`` keep YUV in its limited range
+    (16-235), which would leave the values a few levels off.
     """
-    if not config.invert:
-        return ",format=gray" if gray else ""
-    return (",format=gray" if gray else ",format=rgb24") + ",negate"
+    filters = ["format=gray"] if gray else ["format=rgb24"] if config.invert or config.levels else []
+    if config.invert:
+        filters.append("negate")
+    if config.levels:
+        curve = _levels_expression(config.levels)
+        filters.append(f"lut=c0='{curve}'" if gray else f"lutrgb=r='{curve}':g='{curve}':b='{curve}'")
+    return "".join(f",{f}" for f in filters)
 
 
 def ffmpeg_command(job: Job, config: PreprocessConfig, target: str | Path | None = None, *,
@@ -718,6 +768,9 @@ def describe(config: PreprocessConfig) -> str:
               "gray": "grayscale"}.get(config.channels, "color")
     if config.invert:
         pixels += ", inverted"
+    if config.levels:
+        black, white, gamma, lift = (_number(v) for v in config.levels)
+        pixels += f", levels {black}-{white} gamma {gamma} lift {lift}"
     if config.stabilize:
         pixels += ", stabilized"
     if config.underlay:

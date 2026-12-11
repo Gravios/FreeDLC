@@ -134,6 +134,7 @@ scale_flags = "bicubic" # bicubic, area, lanczos, bilinear, neighbor, spline
 raw_only = false        # true: leave videos already in a container alone
 channels = "triplet"    # "color": the picture as it is; "gray": grayscale; "triplet": see below
 invert = false          # true: every frame's negative (see below)
+levels = []             # a tone curve [black, white, gamma, lift] after invert (see below)
 stabilize = true        # align every frame to the still scene (refocusing cameras)
 frame_log = true        # write <base>-<config>.csv: sharpness and alignment per frame
 ```
@@ -155,6 +156,17 @@ an underlay, `floor_max` and `animal_diff` are levels of the negative, where the
 floor is now the dark part. `channels = "gray"` (`--channels gray`) drops the
 colour; the two combine (`--channels gray --invert`). A model trained on inverted
 videos must be applied to inverted videos too.
+
+A negative often comes out too bright: the floor (white bedding) turns dark, but
+the dark cage around it turns near-white. `levels = [black, white, gamma, lift]`
+(`--levels 0,255,2,75`) applies a tone curve to every value `v` after the negative:
+`lift + (255 - lift) * clip((v - black) / (white - black), 0, 1) ** gamma`. A gamma
+above 1 darkens the middle tones, so the inverted bedding sinks while the animal
+stays light; `lift` raises the blacks so the bedding keeps its texture; `black` and
+`white` stretch the range kept. For black mice on white bedding
+`--invert --levels 0,255,2,75` gives a light mouse about 70 levels above a mid-dark
+floor. Like the negative, the curve comes before stabilizing, the underlay and
+triplet stacking; `--no-levels` drops it from a saved configuration.
 
 With `stabilize = true` every frame is aligned to a reference frame of the same
 video before it is stacked or written. A camera that refocuses changes the image

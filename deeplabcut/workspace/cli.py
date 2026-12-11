@@ -172,7 +172,7 @@ def cmd_preprocess(args) -> int:
     try:
         config = load_config(args.config).with_changes(
             size=args.size, fps=args.fps, crf=args.crf, preset=args.preset, scale_flags=args.scale_flags,
-            raw_only=True if args.raw_only else None, channels=args.channels, invert=args.invert,
+            raw_only=True if args.raw_only else None, channels=args.channels, invert=args.invert, levels=args.levels,
             stabilize=args.stabilize, frame_log=args.frame_log, floor_max=args.floor_max, animal_diff=args.animal_diff,
             underlay=None if args.underlay is None else (str(Path(args.underlay).expanduser().resolve())
                                                           if args.underlay else ""))
@@ -592,6 +592,17 @@ def cmd_annotate(args) -> int:
     else:
         print(f"annotator closed for {video_id}; no labels were saved")
     return 0
+
+
+def _levels_arg(text: str) -> list[float]:
+    """``--levels BLACK,WHITE,GAMMA,LIFT`` as four numbers (checked with the rest of the configuration)."""
+    try:
+        values = [float(part) for part in text.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not four numbers BLACK,WHITE,GAMMA,LIFT") from None
+    if len(values) != 4:
+        raise argparse.ArgumentTypeError(f"{text!r} is not four numbers BLACK,WHITE,GAMMA,LIFT")
+    return values
 
 
 def cmd_propose(args) -> int:
@@ -1484,6 +1495,11 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--channels", choices=("color", "gray", "triplet"),
                    help="color: the picture as it is; gray: grayscale; "
                         "triplet: previous/current/next frame in red/green/blue")
+    g.add_argument("--levels", type=_levels_arg, default=None, metavar="BLACK,WHITE,GAMMA,LIFT",
+                   help="a tone curve after --invert, e.g. 0,255,2,75: values from BLACK to WHITE are "
+                        "stretched to the full range, a GAMMA above 1 darkens the middle tones, LIFT raises "
+                        "the blacks")
+    g.add_argument("--no-levels", dest="levels", action="store_const", const=[], help="no tone curve")
     g.add_argument("--invert", action=argparse.BooleanOptionalAction, default=None,
                    help="the negative of every frame, before anything else: a dark animal on a light floor "
                         "becomes a light one on a dark floor (--no-invert: don't)")

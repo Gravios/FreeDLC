@@ -250,6 +250,65 @@ def test_an_inverted_video_holds_the_negative_of_each_frame():
         assert abs(float(plain.mean()) - middle) <= 4, plain.mean()
 
 
+def test_levels_are_a_checked_tone_curve_after_invert():
+    config = pp.parse_config({"channels": "gray", "invert": True, "levels": [0, 255, 2.0, 75]}, name="mouse")
+    assert config.levels == (0.0, 255.0, 2.0, 75.0) and not config.piped
+    assert config.to_dict()["levels"] == [0, 255, 2, 75] and pp.parse_config(config.to_dict(), name="mouse") == config
+    assert "grayscale, inverted, levels 0-255 gamma 2 lift 75, crf" in pp.describe(config)
+    assert pp.parse_config({}, name="x").levels == ()
+    for bad, says in (([0, 255, 2], "needs four numbers"), ([200, 100, 1, 0], "black < white"),
+                      ([0, 255, 0, 0], "gamma above 0"), ([0, 255, 1, 255], "lift < 255"), ("0,255", "is not a list")):
+        _raises(lambda bad=bad: pp.parse_config({"levels": bad}, name="x"), says)
+    job = pp.Job(source=Path("a.mp4"), output=Path("a-m.mp4"), raw=False)
+    vf = pp.ffmpeg_command(job, config)
+    vf = vf[vf.index("-vf") + 1]
+    curve = "75+(255-75)*pow(clip((val-0)/(255-0)\\,0\\,1)\\,2)"
+    assert vf == f"scale=640:360:flags=bicubic,format=gray,negate,lut=c0='{curve}'"
+    colour = pp.ffmpeg_command(job, config.with_changes(channels="color", invert=False))
+    assert colour[colour.index("-vf") + 1].endswith(f",format=rgb24,lutrgb=r='{curve}':g='{curve}':b='{curve}'")
+    assert config.with_changes(levels=[]).levels == ()
+
+
+def test_a_video_with_levels_holds_the_curve_of_each_frame():
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        print("  (skipped: no ffmpeg)")
+        return
+    import cv2
+    import numpy as np
+
+    with _sandbox() as d:
+        src = d / "data" / "steps.mp4"
+        src.parent.mkdir()
+        levels = [40 + 25 * i for i in range(8)]
+        writer = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+        for v in levels:
+            writer.write(np.full((48, 64, 3), v, np.uint8))
+        writer.release()
+
+        def curve(v):  # inverted, then black 0, white 255, gamma 2, lift 75
+            return 75 + 180 * ((255 - v) / 255) ** 2
+
+        common = ["--size", "32x24", "--preset", "ultrafast", "--crf", "0", "--no-frame-log", "--invert",
+                  "--levels", "0,255,2,75"]
+        for name, extra in (("graylv", ["--channels", "gray", "--no-stabilize"]),     # one ffmpeg
+                            ("triplv", ["--channels", "triplet", "--stabilize"])):    # through Python
+            code, out = _run(["preprocess", "--config", "triplet", *common, *extra, "--save-config", name])
+            assert code == 0, out
+            code, out = _run(["preprocess", "--config", name, "data"])
+            assert code == 0 and "8 frames" in out, out
+            cap = cv2.VideoCapture(str(d / "data" / f"steps-{name}.mp4"))
+            got = []
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                got.append(frame[..., 1].astype(float))  # gray: any channel; triplet: green is the frame
+            cap.release()
+            assert len(got) == 8, (name, len(got))
+            for frame, v in zip(got, levels, strict=True):
+                assert abs(frame.mean() - curve(v)) <= 5, (name, frame.mean(), curve(v))
+
+
 def test_the_stabilizer_undoes_a_zoom_and_shift_despite_a_moving_animal():
     import numpy as np
 
