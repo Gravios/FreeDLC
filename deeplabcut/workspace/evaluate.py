@@ -111,8 +111,10 @@ def evaluate_model(
     if predictions_provider is None:
         def predictions_provider(project, video_id, ground_truth):
             images = list(dict.fromkeys(ground_truth["image"].tolist()))
+            from .frames import current_frames_dir
+
             kind = frames or project.label_frames_kind(video_id)
-            return infer_on_frames(bundle, project.layout.frames_dir(video_id, kind), images)
+            return infer_on_frames(bundle, current_frames_dir(project, video_id, kind), images)
 
     videos = list(videos) if videos is not None else project.annotated_videos()
     project.check_frames(videos, frames)

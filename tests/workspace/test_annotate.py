@@ -607,6 +607,44 @@ def test_match_original_rereads_processed_frames_from_the_new_video():
         assert {p.name: p.read_bytes() for p in orig} == before         # originals untouched
 
 
+def test_processed_frames_follow_a_processed_video_rewritten_at_the_same_size():
+    """A video re-preprocessed in place (inverted, say) is newer than its frames: they are re-read on use."""
+    import os
+    import time
+
+    import cv2
+
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        proj, vid = _project_with_pair(d, orig=(160, 120), proc=(80, 60))
+        orig = frames_mod.extract_frames(proj, vid, n=5)
+        before = {p.name: p.read_bytes() for p in orig}
+        proc_dir = proj.layout.frames_dir(vid, "processed")
+        media = frames_mod.resolve_media(proj, vid, "processed")
+        then = time.time()
+        os.utime(media, (then - 200, then - 200))                      # registered, then frames read
+        for frame in proc_dir.glob("*.png"):
+            os.utime(frame, (then - 100, then - 100))
+        assert not frames_mod.processed_frames_outdated(proj, vid)
+
+        # rewritten in place at the same size
+        writer = cv2.VideoWriter(str(media), cv2.VideoWriter_fourcc(*"mp4v"), 10, (80, 60))
+        for _ in range(40):
+            writer.write(np.full((60, 80, 3), 200, np.uint8))
+        writer.release()
+        assert frames_mod.processed_frames_outdated(proj, vid)
+        code, out = _run(["videos", str(proj.root)])
+        assert "newer than its processed frames" in out, out
+
+        assert frames_mod.current_frames_dir(proj, vid, "processed") == proc_dir
+        for frame in proc_dir.glob("*.png"):
+            assert abs(float(cv2.imread(str(frame)).mean()) - 200) < 3, frame  # read from the new video
+        assert not frames_mod.processed_frames_outdated(proj, vid)
+        assert _frame_sizes(proc_dir) == {(80, 60)}
+        assert {p.name: p.read_bytes() for p in orig} == before         # originals untouched
+        assert frames_mod.current_frames_dir(proj, vid, "original") == proj.layout.frames_dir(vid, "original")
+
+
 def test_match_original_needs_a_processed_video_and_keeps_the_selection():
     with tempfile.TemporaryDirectory() as d:
         proj, vid = _project_with_video(Path(d))

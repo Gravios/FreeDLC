@@ -122,7 +122,7 @@ def propose_frames(
         ValueError: for a name that is not an extracted frame's.
     """
     from .annotate import labeled_frame_names, migrate_staging
-    from .frames import extract_frames
+    from .frames import current_frames_dir, extract_frames
     from .refine import DEFAULT_PCUTOFF, propose_labels
 
     wanted = frame_numbers(images, frames)
@@ -146,7 +146,7 @@ def propose_frames(
         return summary
 
     kind = model_frames_kind(project, video_id, bundle)
-    frames_dir = project.layout.frames_dir(video_id, kind)
+    frames_dir = current_frames_dir(project, video_id, kind)  # processed frames up to date with their video
     if kind == "processed" and not all((frames_dir / name).is_file() for name in todo):
         extract_frames(project, video_id)  # reads the processed frames of the extracted set
     paths = [frames_dir / name for name in todo]

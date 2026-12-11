@@ -842,8 +842,8 @@ def _register_processed(project, paths: list[str], link: str) -> int:
     if left:
         print(f"{len(left)} original(s) have no video there and keep what they had (e.g. {left[0]})")
     if any(any(project.layout.frames_dir(vid, "processed").glob("*.png")) for vid in pairs):
-        print("the processed frames on disk were read from the previous videos; "
-              "re-read them with `fdlc extract --all --match-original`")
+        print("the processed frames on disk were read from the previous videos; they are re-read the next "
+              "time a model uses them (or now: `fdlc extract --all --match-original`)")
     return 0
 
 
@@ -867,6 +867,8 @@ def _video_row(project, vid: str) -> tuple[list[str], list[str]]:
 
     def stale_frames() -> None:
         """Note processed frames that no longer fit the processed video registered now."""
+        from .frames import processed_frames_outdated
+
         rec = project.video_record(vid, "processed")
         first = next((f for f in sorted(lay.frames_dir(vid, "processed").glob("*.png")) if f.is_file()), None)
         dims = _png_size(first) if first else None
@@ -874,6 +876,11 @@ def _video_row(project, vid: str) -> tuple[list[str], list[str]]:
             problems.append(
                 f"processed frames are {dims[0]}x{dims[1]} but the processed video is {rec.width}x{rec.height} "
                 f"(run `fdlc extract {vid} --match-original`)"
+            )
+        elif processed_frames_outdated(project, vid):
+            problems.append(
+                "the processed video is newer than its processed frames: they are re-read the next time a "
+                f"model uses them (or now: `fdlc extract {vid} --match-original`)"
             )
         n_orig = project.video_record(vid, "original").n_frames if project.has_video(vid, "original") else None
         if n_orig and rec.n_frames and n_orig != rec.n_frames:

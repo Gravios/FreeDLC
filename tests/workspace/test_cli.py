@@ -273,7 +273,7 @@ def test_videos_register_pairs_a_folder_with_the_originals():
         (c,) = _make_videos(other, ["Session_1-triplet.mp4"])
         code, out = _run(["videos", str(proj.root), "--register", str(other), "--link", "copy"])
         assert code == 0, out
-        assert "re-read them with `fdlc extract --all --match-original`" in out
+        assert "re-read the next time a model uses them (or now: `fdlc extract --all --match-original`)" in out
         now = proj.video_media_files("session-1", "processed")
         assert len(now) == 1 and not now[0].is_symlink() and now[0].read_bytes() == c.read_bytes()
         assert a.read_bytes() == b"fake video"

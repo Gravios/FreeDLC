@@ -52,6 +52,9 @@ __all__ = [
     "add_frames",
     "frame_index",
     "extracted_indices",
+    "processed_frames_outdated",
+    "refresh_processed_frames",
+    "current_frames_dir",
 ]
 
 log = logging.getLogger(__name__)
@@ -215,6 +218,46 @@ def _restore_frames(project, video_id: str, kind: str, names) -> list[str]:
         log.warning("%d %s frame(s) of %s are unreadable and were not restored (e.g. %s)",
                     len(lost), kind, video_id, frames_dir / lost[0])
     return restored
+
+
+def processed_frames_outdated(project, video_id: str) -> bool:
+    """Whether ``video_id``'s processed video changed after its processed frames were read from it.
+
+    Processed frames are read from the processed video once, at extraction. When that
+    video is replaced -- registered again, or rewritten in place by ``fdlc preprocess
+    --overwrite`` with other settings (inverted, a tone curve) -- the frames on disk
+    still show the old one, at the same size. A video file newer than the oldest
+    processed frame means they may be out of date.
+    """
+    if not project.has_video(video_id, "processed"):
+        return False
+    frames = [p for p in project.layout.frames_dir(video_id, "processed").glob("*.png") if p.is_file()]
+    if not frames:
+        return False
+    try:
+        return resolve_media(project, video_id, "processed").stat().st_mtime > min(p.stat().st_mtime for p in frames)
+    except (FileNotFoundError, OSError):
+        return False  # no video to compare with (or read them from)
+
+
+def refresh_processed_frames(project, video_id: str) -> int:
+    """Re-read every processed frame of ``video_id`` when they are out of date
+    (:func:`processed_frames_outdated`), at the indices their names carry; return how many."""
+    if not processed_frames_outdated(project, video_id):
+        return 0
+    names = sorted(p.name for p in project.layout.frames_dir(video_id, "processed").glob("*.png") if p.is_file())
+    restored = _restore_frames(project, video_id, "processed", names)
+    log.warning("%s: the processed video is newer than its processed frames; re-read %d of %d frame(s)",
+                video_id, len(restored), len(names))
+    return len(restored)
+
+
+def current_frames_dir(project, video_id: str, kind: str) -> Path:
+    """``video_id``'s ``kind`` frames folder, its processed frames first brought up to date
+    (:func:`refresh_processed_frames`): the folder to read frames from for a model."""
+    if kind == "processed":
+        refresh_processed_frames(project, video_id)
+    return project.layout.frames_dir(video_id, kind)
 
 
 def _is_self_link(path: Path) -> bool:

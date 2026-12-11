@@ -243,6 +243,8 @@ def export_coco_dataset(
     # so here with the remedy: the loader would drop them anyway, but only after the
     # train/test split, and with a list of paths in the run directory that says
     # nothing about where the frame should have come from.
+    from .frames import current_frames_dir
+
     labels_by_video = {}
     for vid in video_ids:
         df = scale_labels(labels_provider(project, vid), project.labels_scale_to(vid, frames))
@@ -251,7 +253,7 @@ def export_coco_dataset(
         if df["image"].nunique() < n_frames:
             log.info("%s: %d extracted frame(s) carry no labels and are not trained on",
                      vid, n_frames - df["image"].nunique())
-        src_dir = project.layout.frames_dir(vid, frames or project.label_frames_kind(vid))
+        src_dir = current_frames_dir(project, vid, frames or project.label_frames_kind(vid))
         names = list(dict.fromkeys(df["image"].tolist()))
         present = [name for name in names if (src_dir / name).is_file()]
         for name in present:

@@ -35,9 +35,11 @@ def probe_image_dims(project, video_ids, frames: str | None = None) -> dict[str,
     """
     from PIL import Image
 
+    from .frames import current_frames_dir
+
     dims: dict[str, tuple[int, int]] = {}
     for vid in video_ids:
-        frames_dir = project.layout.frames_dir(vid, frames or project.label_frames_kind(vid))
+        frames_dir = current_frames_dir(project, vid, frames or project.label_frames_kind(vid))
         if not frames_dir.is_dir():
             continue
         for f in sorted(frames_dir.iterdir()):

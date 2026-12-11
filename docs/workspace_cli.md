@@ -332,9 +332,14 @@ had; the previous file is not touched, only the link to it. Originals with no
 video among them keep what they had. Any number of folders can be kept side
 by side and switched between this way -- the project points at one at a time.
 
-The frames in `frames/processed/` were read from the previous videos, so run
+The frames in `frames/processed/` were read from the previous videos. Whenever a
+video's processed video is newer than its processed frames -- registered again, or
+rewritten in place by `fdlc preprocess --overwrite` with other settings (inverted,
+a tone curve), at the same size -- `propose`, `train`, `evaluate` and `compare`
+read the frames again from it before using them, and say so. To do it at once, run
 `extract --match-original` after switching (see "Extract frames"). `videos`
-points out frames whose size no longer fits:
+points out frames that are older than their video, and frames whose size no
+longer fits:
 
 ```text
   ! session1: processed frames are 192x108 but the processed video is 640x360 (run `fdlc extract session1 --match-original`)

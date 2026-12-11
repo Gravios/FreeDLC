@@ -115,8 +115,10 @@ def compare_models(
     labels_provider = labels_provider or read_labels
     if predictions_provider is None:
         def predictions_provider(project, bundle, video_id, kind, images):
+            from .frames import current_frames_dir
+
             kind = kind or project.label_frames_kind(video_id)
-            return infer_on_frames(bundle, project.layout.frames_dir(video_id, kind), images)
+            return infer_on_frames(bundle, current_frames_dir(project, video_id, kind), images)
 
     if frames is None:
         frames = a.frames if a.frames == b.frames else "original"
