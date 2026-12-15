@@ -164,7 +164,9 @@ def annotator_lock(annotation_dir: str | Path, *, ignore_pid: int | None = None)
 
     A lock left on this machine by a process that is gone is removed. One from another
     machine cannot be checked and counts as held. ``ignore_pid``: a lock of that process
-    (and its parent, for napari running FreeDLC) does not count.
+    does not count, nor one of this process. A lock of this process's parent counts: napari
+    runs only commands that never ask (``propose``, ``display``, ``version``), so a command
+    napari's own console starts must honour napari's lock like any other.
     """
     lock = Path(annotation_dir) / ANNOTATOR_LOCK
     try:
@@ -175,7 +177,7 @@ def annotator_lock(annotation_dir: str | Path, *, ignore_pid: int | None = None)
         info = {}
     pid, host = int(info.get("pid") or 0), str(info.get("host") or "")
     if host == socket.gethostname():
-        if pid in {ignore_pid, os.getpid(), os.getppid()}:
+        if pid in {ignore_pid, os.getpid()}:
             return None
         if not _alive(pid):
             with contextlib.suppress(OSError):

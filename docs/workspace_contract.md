@@ -29,8 +29,9 @@ Contract version: **2**.
   left by a process that died).
 - **While napari has a video open** (`.napari.lock` held by a live process), commands that
   rewrite `labels.parquet` or remove frames refuse, unless given `--force`: napari would save
-  its own copy over theirs. A lock left on the same machine by a process that is gone is
-  removed. `fdlc propose` only writes proposals, and runs. napari-freedlc also merges when it
+  its own copy over theirs. This holds for commands started by napari's own process too (its
+  console, say). A lock left on the same machine by a process that is gone is removed; one
+  written on another machine always counts. `fdlc propose` only writes proposals, and runs. napari-freedlc also merges when it
   saves: what changed on disk since it read the labels is kept, and only what was changed in
   napari is written over it.
 - **Likelihood.** 0.6 is the default cutoff to place a proposed marker, and napari draws markers

@@ -175,7 +175,9 @@ def test_the_annotator_lock_of_a_live_napari_counts_and_a_dead_ones_goes():
         assert contract.annotator_lock(ann) is None and not (ann / contract.ANNOTATOR_LOCK).exists()
         _lock(ann, 12345, host="another-machine")  # cannot be checked: counts
         assert contract.annotator_lock(ann)["host"] == "another-machine"
-        _lock(ann, os.getppid())  # napari running this FreeDLC: its own lock does not stop it
+        _lock(ann, os.getppid())  # a command napari itself started honours napari's lock too
+        assert contract.annotator_lock(ann)["pid"] == os.getppid()
+        _lock(ann, os.getpid())  # this process's own lock does not stop it
         assert contract.annotator_lock(ann) is None
 
 

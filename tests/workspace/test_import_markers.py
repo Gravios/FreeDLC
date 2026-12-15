@@ -193,6 +193,27 @@ def test_import_labels_merges_with_the_labels():
         assert proj.layout.labels_parquet(vid).read_bytes() == before            # proposals only
 
 
+def test_import_labels_keeps_labels_that_had_no_labels_toml_where_they_were():
+    # Labels from before labels.toml (their space inferred as processed, the processed
+    # video being half the size) were left in processed pixels under a new labels.toml
+    # saying "original": every one of them moved to half its place.
+    with tempfile.TemporaryDirectory() as d:
+        proj, vid = _project(Path(d))
+        im.import_labels(proj, im.check_markers(_long(), proj), vid, "processed", [4])
+        parquet, record = proj.layout.labels_parquet(vid), proj.layout.labels_toml(vid)
+        old = pd.read_parquet(parquet).assign(x=lambda t: t.x / 2, y=lambda t: t.y / 2)   # in processed pixels
+        old.to_parquet(parquet, index=False)
+        record.unlink()
+        assert proj.labels_record(vid).space == "processed"
+        im.import_labels(proj, im.check_markers(_long(), proj), vid, "processed", [8])
+        assert proj.labels_record(vid).space == "original"
+        labels = pd.read_parquet(parquet)
+        for image in ("img0004.png", "img0008.png"):
+            row = labels[(labels.image == image) & (labels.bodypart == "paw_L")].iloc[0]
+            f = int(image[3:7])
+            assert (row.x, row.y) == ((1.0 + 1 + 0.1 * f) * 2, (2.0 + 1) * 2), (image, row.x, row.y)
+
+
 # ------------------------------------------------------------------ runs
 def test_import_run_is_a_run_like_applys():
     with tempfile.TemporaryDirectory() as d:

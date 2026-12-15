@@ -455,11 +455,16 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
     merged = merged.sort_values(["image", "individual", "bodypart"], kind="stable").reset_index(drop=True)
     summary["placed"] = len(new)
 
-    # labels.parquet in the pixels it is stored in (original for labels made now)
-    to_stored = (1.0 / stored_to_orig[0], 1.0 / stored_to_orig[1])
-    out = merged.assign(x=merged["x"] * to_stored[0], y=merged["y"] * to_stored[1])
-    if not project.layout.labels_toml(vid).is_file():
+    # labels.parquet in the pixels labels.toml says it is stored in. Labels with no
+    # labels.toml (their space inferred) are all written in original pixels, as the
+    # record now written says -- not left in the inferred space under a record saying
+    # "original", which halved them when the processed video is half the size.
+    if project.layout.labels_toml(vid).is_file():
+        to_stored = (1.0 / stored_to_orig[0], 1.0 / stored_to_orig[1])
+    else:
+        to_stored = (1.0, 1.0)
         write_manifest(project.layout.labels_toml(vid), LabelsRecord(video_id=vid, space="original").to_dict())
+    out = merged.assign(x=merged["x"] * to_stored[0], y=merged["y"] * to_stored[1])
     if parquet.is_file():
         shutil.copy2(parquet, parquet.with_name(parquet.name + ".bak"))
     write_labels_parquet(out, parquet)
