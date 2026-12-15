@@ -72,6 +72,9 @@ class ProjectConfig:
     #: the ``[display]`` table: marker colors and sizes, skeleton line colors (see display.py)
     display: dict[str, Any] = field(default_factory=dict)
     schema_version: int = SCHEMA_VERSION
+    #: keys and tables FreeDLC does not use (napari-freedlc's ``[napari]``, say), kept as they are
+    #: when the project is written again
+    extra: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         from .display import parse_display
@@ -98,13 +101,15 @@ class ProjectConfig:
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> ProjectConfig:
         _require(d, "task", "bodyparts", ctx="project")
-        return cls(**{f.name: d[f.name] for f in dataclasses.fields(cls) if f.name in d})
+        names = {f.name for f in dataclasses.fields(cls)} - {"extra"}
+        return cls(**{k: d[k] for k in names if k in d}, extra={k: v for k, v in d.items() if k not in names})
 
     def to_dict(self) -> dict[str, Any]:
         data = dataclasses.asdict(self)
+        extra = data.pop("extra")
         if not data["display"]:  # no empty [display] table in project.toml
             del data["display"]
-        return data
+        return {**data, **{k: v for k, v in extra.items() if k not in data}}
 
 
 @dataclass

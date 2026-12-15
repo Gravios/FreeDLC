@@ -43,6 +43,7 @@ Installation is described in the [README](../README.md#install).
 | `track <pose parquet>` | link multi-animal detections into identities across frames |
 | `preprocess --config NAME <dir>` | downscale every video in a folder tree for a model (see "Videos for applying a model") |
 | `background` | background plates of the project's training videos, for `preprocess --underlay` (see "Another floor") |
+| `display [--dotsize N]` | the `[display]` table's defaults; `--dotsize` sets the size of markers without one of their own |
 | `version [--json]` | FreeDLC's version and the annotation contract it keeps with napari-freedlc ([workspace_contract.md](workspace_contract.md)) |
 | `upgrade [<project>]` | convert a project made before to the current layout (see "Upgrading a project") |
 | `export <bundle>` | write the pose model as ONNX (see [onnx_export.md](onnx_export.md)) |
@@ -1193,8 +1194,11 @@ The table is checked whenever the project is opened: a misspelled marker, an
 edge not in the skeleton, an unreadable color or an unknown key stops the
 command with a list of what is wrong.
 
-In napari, the point-size control sets the size of markers without a size of
-their own; changes made there are not written back to `project.toml`. `fdlc
+`fdlc display` shows the table's defaults, and `fdlc display --dotsize N` sets the
+size of markers without a size of their own. In napari, the Keypoint controls' Point
+size sets it too, through `fdlc display --dotsize` when you let go of the slider:
+napari-freedlc never writes `project.toml` itself. Rewriting the file keeps the tables
+FreeDLC does not use (napari-freedlc's `[napari]`), but not comments. `fdlc
 label --dotsize R` draws every marker with radius `R`, overriding the table.
 `apply --beside-video` stores the table in the `.fdlc.toml` sidecar, so a later
 `fdlc label` draws the same style.

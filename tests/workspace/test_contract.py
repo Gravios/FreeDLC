@@ -258,6 +258,22 @@ def test_the_contract_and_its_features_are_reported():
     assert set(contract.FEATURES) <= set(info["features"])
 
 
+def test_the_default_marker_size_is_set_and_tables_freedlc_does_not_use_are_kept():
+    with tempfile.TemporaryDirectory() as d:
+        root = _sample(Path(d))
+        toml = root / "project.toml"
+        toml.write_text(toml.read_text() + "\n[napari]\npcutoff = 0.4\n")
+        code, out = _run(["display", "--dotsize", "9", "--project", str(root)])
+        assert code == 0 and "[display] dotsize = 9" in out
+        data = read_manifest(toml)
+        assert data["display"]["dotsize"] == 9 and data["napari"] == {"pcutoff": 0.4}  # kept
+        assert data["skeleton"] == [["snout", "paw"]] and "extra" not in data
+        code, out = _run(["display", "--project", str(root)])
+        assert code == 0 and out.startswith("dotsize 9")
+        code, out = _run(["display", "--dotsize", "0", "--project", str(root)])
+        assert code == 2 and "above 0" in out
+
+
 def _run_smoke() -> int:
     checks = [obj for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)]
     for chk in checks:

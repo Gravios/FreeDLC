@@ -665,6 +665,30 @@ def _contract_version() -> int:
     return CONTRACT_VERSION
 
 
+def cmd_display(args) -> int:
+    """Show the ``[display]`` table, or set its default marker size (napari-freedlc's Point size)."""
+    try:
+        project = _open_project(args.project)
+    except (FileNotFoundError, ValueError) as err:
+        print(err)
+        return 2
+    display = dict(project.config.display)
+    if args.dotsize is not None:
+        if not args.dotsize > 0:
+            print(f"--dotsize is a diameter in pixels above 0, got {args.dotsize:g}")
+            return 2
+        size = int(args.dotsize) if float(args.dotsize).is_integer() else float(args.dotsize)
+        display["dotsize"] = size
+        project.config.display = display
+        project.save_config()
+        print(f"{project.layout.project_toml}: [display] dotsize = {size}")
+        return 0
+    style = project.config.style
+    print(f"dotsize {style.dotsize if style.dotsize is not None else 'unset'}, "
+          f"colormap {style.colormap or 'unset'}; {len(style.colors)} marker color(s), {len(style.sizes)} size(s)")
+    return 0
+
+
 def cmd_version(args) -> int:
     """FreeDLC's version, and what napari-freedlc may rely on (the annotation contract)."""
     from .contract import CONTRACT_VERSION, FEATURES
@@ -1889,6 +1913,12 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--top", type=int, default=None, metavar="N",
                    help="frames listed per video where the runs differ most (default: 5)")
     p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("display", help="the [display] table of project.toml; --dotsize sets the default "
+                                       "marker size (napari-freedlc's Point size does)")
+    p.add_argument("--project", default=None, help=PROJECT_HELP)
+    p.add_argument("--dotsize", type=float, default=None, help="markers without a size of their own, in pixels")
+    p.set_defaults(func=cmd_display)
 
     p = sub.add_parser("version", help="FreeDLC's version and the annotation contract it keeps")
     p.add_argument("--json", action="store_true", help="as JSON: freedlc, contract, features, python")
