@@ -612,14 +612,33 @@ def cmd_propose(args) -> int:
         print(err)
         return 2
     from .annotate import resolve_video_id
-    from .propose import propose_frames
+    from .propose import propose_frames, read_image_list, serve
+
+    if args.serve:
+        import json
+
+        def reply(message: dict) -> None:
+            print(json.dumps(message), flush=True)
+
+        reply({"ready": True, "contract": _contract_version()})
+        serve(project, sys.stdin, reply, device=args.device)
+        return 0
+    if not args.video:
+        print("name the video (or run --serve)")
+        return 2
+
+    def progress(done: int, total: int) -> None:
+        print(f"progress {done}/{total}", flush=True)
 
     try:
+        images = list(args.images or ())
+        if args.images_from:
+            images += read_image_list(args.images_from)
         video_id = resolve_video_id(project, args.video)
         summary = propose_frames(
-            project, video_id, images=args.images or (), frames=args.frames or (), model_id=args.model_id,
+            project, video_id, images=images, frames=args.frames or (), model_id=args.model_id,
             min_likelihood=0.0 if args.propose_all else args.pcutoff, device=args.device,
-            relabel=args.relabel,
+            relabel=args.relabel, progress=progress,
         )
     except (FileNotFoundError, ValueError, OSError) as err:
         print(err)
@@ -633,10 +652,30 @@ def cmd_propose(args) -> int:
     if summary["target"] is not None:
         todo = [name for name in summary["frames"] if summary["relabel"] or name not in summary["labeled"]]
         line = (f"{video_id}: model {summary['model']} proposed {summary['placed']} marker(s) on "
-                f"{', '.join(todo)} -> {summary['target']}")
+                f"{_frames_text(todo)} -> {summary['target']}")
         if not summary["placed"]:
             line += f"; none reached the pcutoff {summary['min_likelihood']:g} (--all places every marker)"
         print(line)
+    return 0
+
+
+def _contract_version() -> int:
+    from .contract import CONTRACT_VERSION
+
+    return CONTRACT_VERSION
+
+
+def cmd_version(args) -> int:
+    """FreeDLC's version, and what napari-freedlc may rely on (the annotation contract)."""
+    from .contract import CONTRACT_VERSION, FEATURES
+    from .util import code_version
+
+    info = {"freedlc": code_version() or "unknown", "contract": CONTRACT_VERSION, "features": list(FEATURES),
+            "python": sys.executable}
+    if args.json:
+        print(json.dumps(info))
+    else:
+        print(f"FreeDLC {info['freedlc']}, annotation contract {CONTRACT_VERSION} ({sys.executable})")
     return 0
 
 
@@ -1651,8 +1690,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("propose", help="run a trained model on extracted frames and propose its markers "
                                        "(napari's Label with fdlc)")
-    p.add_argument("video", help="registered video id, or a path whose name matches one")
+    p.add_argument("video", nargs="?", help="registered video id, or a path whose name matches one")
     p.add_argument("--project", default=None, help=PROJECT_HELP)
+    p.add_argument("--images-from", dest="images_from", metavar="FILE",
+                   help="frame names, one per line, from FILE ('-': standard input), for many frames")
+    p.add_argument("--serve", action="store_true",
+                   help="answer requests on standard input, one JSON object per line, keeping the model loaded "
+                        "(napari-freedlc's Label frame with fdlc; see docs/workspace_contract.md)")
     p.add_argument("--image", action="append", dest="images", metavar="NAME",
                    help="an extracted frame, by file name (img0042.png); may be given more than once")
     p.add_argument("--frame", action="append", dest="frames", type=int, metavar="N",
@@ -1845,6 +1889,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--top", type=int, default=None, metavar="N",
                    help="frames listed per video where the runs differ most (default: 5)")
     p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("version", help="FreeDLC's version and the annotation contract it keeps")
+    p.add_argument("--json", action="store_true", help="as JSON: freedlc, contract, features, python")
+    p.set_defaults(func=cmd_version)
 
     p = sub.add_parser("purge", help="remove what the project no longer needs (lists it first; --yes removes)")
     p.add_argument("videos", nargs="*", metavar="video",

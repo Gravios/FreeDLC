@@ -251,6 +251,13 @@ def test_model_slots_go_to_the_individuals_in_slot_order():
     assert sorted(["idv10", "idv2", "idv1"], key=_slot_number) == ["idv1", "idv2", "idv10"]
 
 
+def test_the_contract_and_its_features_are_reported():
+    code, out = _run(["version", "--json"])
+    info = json.loads(out)
+    assert code == 0 and info["contract"] == contract.CONTRACT_VERSION
+    assert set(contract.FEATURES) <= set(info["features"])
+
+
 def _run_smoke() -> int:
     checks = [obj for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)]
     for chk in checks:

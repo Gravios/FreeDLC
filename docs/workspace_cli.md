@@ -43,6 +43,7 @@ Installation is described in the [README](../README.md#install).
 | `track <pose parquet>` | link multi-animal detections into identities across frames |
 | `preprocess --config NAME <dir>` | downscale every video in a folder tree for a model (see "Videos for applying a model") |
 | `background` | background plates of the project's training videos, for `preprocess --underlay` (see "Another floor") |
+| `version [--json]` | FreeDLC's version and the annotation contract it keeps with napari-freedlc ([workspace_contract.md](workspace_contract.md)) |
 | `upgrade [<project>]` | convert a project made before to the current layout (see "Upgrading a project") |
 | `export <bundle>` | write the pose model as ONNX (see [onnx_export.md](onnx_export.md)) |
 
@@ -918,13 +919,26 @@ placed (default 0.6), `--all` places every marker. A frame that already holds la
 is left alone: proposals are for frames not labeled yet. `--relabel` proposes for
 labeled frames too; their saved labels are not changed by it.
 
+For many frames, `--images-from FILE` reads their names from a file, one per line
+(`-`: standard input). The frames run eight at a time; after each eight the proposals
+so far are written and a `progress <done>/<total>` line is printed. A frame number
+(`--frame 42`) is named as the extracted frame of that number is, however many digits
+the video's frame numbers have.
+
 In napari, a workspace video's Keypoint controls have a **Label frame with fdlc**
 button, also on **Shift+L** (rebindable in *Customize shortcuts…*). It runs
 `fdlc propose --relabel` on the frame on screen, in the background, and replaces
 that frame's markers in the video's labels layer with the model's, as one undo step
 (Ctrl+Z brings yours back; when the model places no marker, yours stay). Correct
-them, then save the labels. The button needs FreeDLC installed: napari uses the `fdlc`
-on its `PATH`, or FreeDLC in its own Python environment.
+them, then save the labels. **Label all unlabeled frames** does the same for every frame
+of the video with no marker yet, showing its progress; a run can be stopped.
+
+The button needs FreeDLC installed. napari uses FreeDLC from its own Python
+environment first, else the `fdlc` on its `PATH`, and checks `fdlc version --json`
+before the first run: a FreeDLC older than napari-freedlc's annotation contract is
+refused, saying what to update. It starts `fdlc propose --serve` once and keeps it
+running, so the model is loaded once, not on every click (see
+[workspace_contract.md](workspace_contract.md)).
 
 ## Markers from elsewhere: `import labels` and `import run`
 
@@ -995,6 +1009,12 @@ processed one. The positions are converted to original pixels, as labels made in
 A marker already labeled in a frame keeps its position; `--overwrite` replaces it.
 The labels go into `labels.parquet`, whose previous version is kept as `.bak`.
 `--dry-run` says which frames would be labeled and changes nothing.
+
+**Not while napari has the video open.** napari would save its own labels over the
+imported ones, so `import labels` refuses while napari-freedlc has the video open
+(it keeps `.napari.lock` in the video's folder), and says so. Save and close the video
+in napari first; `--force` imports anyway. `purge --unlabeled-frames` refuses likewise.
+`--propose` is not refused: proposals are a file of their own.
 
 `--propose` writes the markers as proposals instead (`proposals.parquet`), as
 `extract --from-run` does (see "The proposed markers"): a layer to check in napari

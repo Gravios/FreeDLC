@@ -1042,6 +1042,37 @@ def test_annotate_needs_a_napari_freedlc_that_opens_workspace_folders():
             sys.modules[key] = saved
 
 
+def test_annotate_needs_a_napari_freedlc_that_keeps_the_annotation_contract():
+    import sys
+    import types
+
+    from deeplabcut.workspace.contract import CONTRACT_VERSION
+
+    keys = ("napari_deeplabcut", "napari_deeplabcut.core", "napari_deeplabcut.core.workspace_reader",
+            "napari_deeplabcut.core.workspace_contract")
+    saved = {key: sys.modules.get(key) for key in keys}
+    for key in keys[:3]:  # a napari-freedlc that opens workspace folders, without importing napari
+        sys.modules[key] = types.ModuleType(key)
+    old = types.ModuleType(keys[3])
+    old.CONTRACT_VERSION = CONTRACT_VERSION - 1
+    sys.modules[keys[3]] = old
+    try:
+        try:
+            ann.check_annotator()
+        except ImportError as err:
+            assert f"keeps annotation contract {CONTRACT_VERSION - 1}" in str(err) and "git pull" in str(err)
+        else:
+            raise AssertionError("expected ImportError")
+        old.CONTRACT_VERSION = CONTRACT_VERSION
+        ann.check_annotator()
+    finally:
+        for key, module in saved.items():
+            if module is None:
+                sys.modules.pop(key, None)
+            else:
+                sys.modules[key] = module
+
+
 if __name__ == "__main__":
     passed = 0
     for name, fn in sorted(globals().items()):

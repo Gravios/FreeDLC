@@ -237,6 +237,77 @@ def test_a_model_imported_from_another_project_proposes_and_keeps_its_training_l
         assert code == 2 and "with --import" in out
 
 
+def test_frame_numbers_are_named_as_the_extracted_frames_are():
+    # a video of 10,000 frames or more names its frames with five digits or more
+    assert prop.frame_numbers(frames=[42], extracted=["img00042.png", "img10001.png"]) == {"img00042.png": 42}
+    assert prop.frame_numbers(frames=[7], extracted=["img00042.png"]) == {"img0007.png": 7}
+
+
+def test_many_frames_run_in_chunks_with_progress_and_from_a_list():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        proj = ws.Project.create(d / "ws", task="reach", bodyparts=BODYPARTS)
+        proj.add_video(_video(d / "o" / "Clip.mp4", (160, 120), n=60), link="copy")
+        frames_mod.extract_frames(proj, "clip", n=20)
+        _model(proj, d, "m1", "original")
+        names = sorted(p.name for p in proj.layout.frames_dir("clip", "original").glob("*.png"))
+        seen, steps = [], []
+        summary = prop.propose_frames(proj, "clip", images=names, _run=_fake_run(seen),
+                                      progress=lambda done, total: steps.append((done, total)))
+        assert [len(paths) for _, paths in seen] == [8, 8, 4]  # CHUNK at a time
+        assert steps == [(0, 20), (8, 20), (16, 20), (20, 20)] and summary["placed"] == 20
+        assert set(read_proposals(proj, "clip")["image"]) == set(names)
+
+        listing = d / "frames.txt"
+        listing.write_text("# frames to label\n" + "\n".join(names[:3]) + "\n\n")
+        assert prop.read_image_list(str(listing)) == names[:3]
+        import deeplabcut.workspace.propose as module
+
+        saved = module.run_model
+        module.run_model = lambda bundle, paths, *, device=None, runners=None: _fake_run([])(bundle, paths)
+        try:
+            code, out = _run_cli(["propose", "clip", "--images-from", str(listing), "--relabel",
+                                  "--project", str(proj.root)])
+        finally:
+            module.run_model = saved
+        lines = out.strip().splitlines()
+        assert code == 0 and lines[:2] == ["progress 0/3", "progress 3/3"]
+        assert lines[-1].startswith("clip: model m1 proposed 3 marker(s) on ")
+
+
+def test_the_server_keeps_the_model_and_answers_each_request():
+    import json
+
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        proj = _project(d)
+        _model(proj, d, "m1", "original")
+        seen, replies = [], []
+        requests = [
+            json.dumps({"id": 1, "video": "clip", "images": ["img0005.png"], "pcutoff": 0.1}),
+            "not json",
+            json.dumps({"id": 2, "video": "clip", "images": ["img9999.png"]}),
+            json.dumps({"id": 3, "video": "clip", "frames": [15, 25]}),
+            json.dumps({"quit": True}),
+            json.dumps({"id": 4, "video": "clip", "images": ["img0005.png"]}),  # after quit: not read
+        ]
+        loaded = []
+        saved = prop.resolve_model
+        prop.resolve_model = lambda project, model_id=None: loaded.append(model_id) or saved(project, model_id)
+        try:
+            answered = prop.serve(proj, iter(requests), replies.append, _run=_fake_run(seen))
+        finally:
+            prop.resolve_model = saved
+        assert answered == 3 and loaded == [None]  # the model was loaded once
+        done = [r for r in replies if "ok" in r]
+        assert done[0] == {"id": 1, "ok": True, "placed": 2, "target": str(proj.layout.proposals_parquet("clip")),
+                           "model": "m1", "frames": ["img0005.png"], "labeled": []}
+        assert done[1]["ok"] is False and "not a JSON request" in done[1]["error"]
+        assert done[2] == {"id": 2, "ok": False, "error": done[2]["error"]} and "not extracted" in done[2]["error"]
+        assert done[3]["ok"] and done[3]["frames"] == ["img0015.png", "img0025.png"]
+        assert {"id": 3, "progress": [2, 2]} in replies
+
+
 if __name__ == "__main__":
     passed = 0
     for name, fn in sorted(globals().items()):

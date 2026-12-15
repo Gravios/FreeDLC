@@ -171,7 +171,10 @@ def prune_proposals(project, video_id: str) -> int:
 
 
 def check_annotator() -> None:
-    """Raise ImportError unless the installed napari-freedlc opens workspace folders."""
+    """Raise ImportError unless the installed napari-freedlc opens workspace folders and keeps this
+    FreeDLC's annotation contract (:data:`~.contract.CONTRACT_VERSION`)."""
+    from .contract import CONTRACT_VERSION
+
     try:
         from napari_deeplabcut.core import workspace_reader  # noqa: F401
     except ImportError as err:
@@ -179,6 +182,15 @@ def check_annotator() -> None:
             "the installed napari-deeplabcut cannot open a workspace project's folder; install "
             "napari-freedlc 0.4 or newer (see the README: `pip install -e ./napari-freedlc`)"
         ) from err
+    try:
+        from napari_deeplabcut.core.workspace_contract import CONTRACT_VERSION as theirs
+    except ImportError:
+        theirs = 1  # before napari-freedlc said which contract it keeps
+    if theirs < CONTRACT_VERSION:
+        raise ImportError(
+            f"the installed napari-freedlc keeps annotation contract {theirs}, this FreeDLC {CONTRACT_VERSION} "
+            "(docs/workspace_contract.md); update it: `git pull` in its clone, then `pip install -e ./napari-freedlc`"
+        )
 
 
 def launch_napari(annotation_dir: Path) -> None:
