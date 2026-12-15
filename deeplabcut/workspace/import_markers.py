@@ -371,7 +371,8 @@ def select_frames(long, *, frames=None, n: int | None = 20, every: bool = False,
 
 # ---------------------------------------------------------------------------- labels
 def import_labels(project, long, vid: str, kind: str, frames: list[int], *, overwrite: bool = False,
-                  propose: bool = False, min_likelihood: float = 0.0, dry_run: bool = False) -> dict:
+                  propose: bool = False, min_likelihood: float = 0.0, dry_run: bool = False,
+                  force: bool = False) -> dict:
     """Add ``long``'s markers at ``frames`` to ``vid``'s labels (or proposals).
 
     Frames not extracted yet are extracted (from the original video, and the
@@ -395,6 +396,7 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
 
     from .annotate import labeled_images, migrate_staging
     from .annotations import write_labels_parquet
+    from .contract import refuse_if_open
     from .frames import add_frames, frame_index
     from .manifest import write_manifest
     from .schema import LabelsRecord
@@ -403,6 +405,8 @@ def import_labels(project, long, vid: str, kind: str, frames: list[int], *, over
     summary = {"frames": len(frames), "extracted": 0, "placed": 0, "kept": 0, "replaced": 0, "target": None}
     if dry_run or not frames:
         return summary
+    if not propose:  # napari would save its own labels over these (proposals are a file of their own)
+        refuse_if_open(project.layout.annotation_dir(vid), "importing labels", force=force)
     migrate_staging(project, vid)  # labels an earlier version left in its staging count too
     written = add_frames(project, vid, frames)
     summary["extracted"] = len(written)

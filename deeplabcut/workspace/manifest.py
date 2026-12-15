@@ -37,13 +37,13 @@ def write_manifest(path: str | Path, data: dict[str, Any]) -> Path:
     """Serialize ``data`` to ``path`` as TOML, creating parent directories.
 
     ``None`` values are dropped recursively: TOML has no null, and an absent key
-    is the correct representation of "not set" for our manifests.
+    is the correct representation of "not set" for our manifests. The file is written
+    whole and renamed into place (:func:`~.contract.write_whole`).
     """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as fh:
-        tomli_w.dump(_drop_none(data), fh)
-    return path
+    from .contract import write_whole
+
+    text = tomli_w.dumps(_drop_none(data))  # serialize first: a bad value leaves the file as it was
+    return write_whole(path, lambda partial: partial.write_text(text, encoding="utf-8"))
 
 
 def update_manifest(path: str | Path, **changes: Any) -> dict[str, Any]:

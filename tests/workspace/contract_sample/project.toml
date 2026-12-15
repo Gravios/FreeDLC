@@ -1,0 +1,13 @@
+task = "reach"
+bodyparts = ["snout", "paw"]
+created = "2026-12-15T00:00:00+00:00"
+experimenters = ["gravio"]
+multi_animal = false
+individuals = []
+unique_bodyparts = []
+skeleton = [["snout", "paw"]]
+notes = ""
+schema_version = 1
+
+[display]
+dotsize = 6

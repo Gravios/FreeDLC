@@ -1090,8 +1090,8 @@ def cmd_import_labels(args) -> int:
             continue
         try:
             s = import_labels(project, long, vid, kind, frames, overwrite=args.overwrite, propose=args.propose,
-                              min_likelihood=args.min_likelihood)
-        except (ValueError, FileNotFoundError, OSError) as err:
+                              min_likelihood=args.min_likelihood, force=args.force)
+        except (ValueError, FileNotFoundError, OSError, RuntimeError) as err:  # RuntimeError: open in napari
             print(f"{vid}: {err}")
             return 2
         what = "proposed" if args.propose else "labeled"
@@ -1392,7 +1392,7 @@ def _plan_unlabeled_frames(args, project, named):
 
     def remove() -> str:
         for plan in plans:
-            purge_unlabeled_frames(project, plan)
+            purge_unlabeled_frames(project, plan, force=getattr(args, "force", False))
         return f"removed {total} unlabeled frame(s) from {len(plans)} video(s), from both frame sets"
 
     return f"{total} unlabeled frame(s) from {len(plans)} video(s)", remove
@@ -1460,7 +1460,11 @@ def cmd_purge(args) -> int:
         print(f"nothing removed yet: add --yes to remove {' and '.join(summary for summary, _ in plans)}")
         return 0
     for _, remove in plans:
-        print(remove())
+        try:
+            print(remove())
+        except RuntimeError as err:  # a video open in napari (contract.AnnotatorOpen)
+            print(err)
+            return 2
     return 0
 
 
@@ -1735,6 +1739,9 @@ def build_parser() -> argparse.ArgumentParser:
                            help="replace markers already labeled (default: keep them)")
             q.add_argument("--propose", action="store_true",
                            help="stage them as machine labels to accept in napari, not as labels")
+            q.add_argument("--force", action="store_true",
+                           help="write the labels even while napari has the video open (napari would save "
+                                "its own copy over them)")
         else:
             q.add_argument("--note", help="a note for the run's run.toml")
 
@@ -1855,6 +1862,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="with --labeled-videos: only this analyze run's (id, prefix, latest, or its "
                         "directory); may be given more than once")
     p.add_argument("--yes", action="store_true", help="remove them; without it, only list what would go")
+    p.add_argument("--force", action="store_true",
+                   help="remove frames even while napari has their video open")
     p.set_defaults(func=cmd_purge)
 
     return parser

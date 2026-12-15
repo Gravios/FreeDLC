@@ -60,7 +60,7 @@ VIDEO_EXTENSIONS = frozenset(
 )
 
 #: Label used for unique (non-identity) bodyparts in the ``individual`` column.
-SINGLE_INDIVIDUAL = "single"
+from .contract import SINGLE_INDIVIDUAL  # noqa: E402 -- the annotation contract's
 
 
 def predictions_to_long_df(

@@ -116,8 +116,13 @@ def migrate_staging(project, video_id: str) -> list[str]:
     since any command that reads labels may be the first to find the staging. Returns
     what was done, one line each (none when there was no staging).
     """
+    from .contract import annotator_lock
+
     staging = project.layout.staging_dir(video_id)
     if not staging.is_dir():
+        return []
+    if annotator_lock(project.layout.annotation_dir(video_id)) is not None:
+        log.warning("%s: napari has the video open; its old annotator staging is taken in after it closes", video_id)
         return []
     done = []
     dataset = project.layout.staging_dataset_dir(video_id)
@@ -153,12 +158,15 @@ def migrate_staging(project, video_id: str) -> list[str]:
 
 def prune_proposals(project, video_id: str) -> int:
     """Drop the proposals for frames of ``video_id`` that are labeled now; return how many frames."""
+    from .annotations import proposals_lock
+
     labeled = labeled_frame_names(project, video_id)
-    proposals = read_proposals(project, video_id)
-    spent = proposals["image"].isin(list(labeled))
-    if not spent.any():
-        return 0
-    write_proposals(project, video_id, proposals[~spent])
+    with proposals_lock(project, video_id):
+        proposals = read_proposals(project, video_id)
+        spent = proposals["image"].isin(list(labeled))
+        if not spent.any():
+            return 0
+        write_proposals(project, video_id, proposals[~spent])
     return int(proposals.loc[spent, "image"].nunique())
 
 

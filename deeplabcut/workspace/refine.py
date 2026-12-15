@@ -57,7 +57,7 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 #: likelihood threshold `apply` draws markers at when a run does not record its own
-DEFAULT_PCUTOFF = 0.6
+from .contract import DEFAULT_PCUTOFF  # noqa: E402 -- the annotation contract's
 
 
 def resolve_run(project, run: str):
@@ -252,14 +252,14 @@ def propose_labels(
     import pandas as pd
 
     from .annotate import labeled_frame_names, migrate_staging
-    from .annotations import read_proposals, write_proposals
+    from .annotations import proposals_lock, read_proposals, write_proposals
 
     migrate_staging(project, video_id)  # labels an earlier version left in its staging count too
     labeled = labeled_frame_names(project, video_id)
     by_frame = {f: name for name, f in frames.items() if relabel or name not in labeled}
     picked = poses[poses["frame"].isin(list(by_frame))].copy()
-    if project.config.multi_animal:  # model slots idv0, idv1, ... -> the project's individuals
-        slots = [i for i in dict.fromkeys(picked["individual"]) if i != SINGLE]
+    if project.config.multi_animal:  # model slots idv0, idv1, ... -> the project's individuals, in slot order
+        slots = sorted((i for i in dict.fromkeys(picked["individual"]) if i != SINGLE), key=_slot_number)
         rename = dict(zip(slots, project.config.individuals, strict=False))
         picked["individual"] = picked["individual"].map(lambda i: rename.get(i, i))
     picked.loc[picked["likelihood"] < min_likelihood, ["x", "y"]] = np.nan
@@ -274,10 +274,19 @@ def propose_labels(
     placed = int((proposals["x"].notna() & proposals["y"].notna()).sum())
 
     target = project.layout.proposals_parquet(video_id)
-    earlier = read_proposals(project, video_id)
-    if target.exists():
-        shutil.copy2(target, target.with_name(target.name + ".bak"))
-    proposals = pd.concat([earlier[~earlier["image"].isin(list(by_frame.values()))], proposals],
-                          ignore_index=True)
-    write_proposals(project, video_id, proposals)
+    with proposals_lock(project, video_id):  # napari-freedlc may be pruning them as it saves
+        earlier = read_proposals(project, video_id)
+        if target.exists():
+            shutil.copy2(target, target.with_name(target.name + ".bak"))
+        proposals = pd.concat([earlier[~earlier["image"].isin(list(by_frame.values()))], proposals],
+                              ignore_index=True)
+        write_proposals(project, video_id, proposals)
     return target, placed
+
+
+def _slot_number(slot) -> tuple[int, str]:
+    """A model slot's order: ``idv2`` -> 2 (names without a number last, by name)."""
+    import re
+
+    found = re.search(r"(\d+)$", str(slot))
+    return (int(found.group(1)), str(slot)) if found else (1 << 30, str(slot))

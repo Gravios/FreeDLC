@@ -120,7 +120,7 @@ def plan_unlabeled_frames(project, video_id: str, *, keep_proposed: bool = False
                            kept_proposed=sorted(kept))
 
 
-def purge_unlabeled_frames(project, plan: UnlabeledFrames) -> int:
+def purge_unlabeled_frames(project, plan: UnlabeledFrames, *, force: bool = False) -> int:
     """Remove the frames of ``plan`` (see the module docstring); return how many files went.
 
     The labels are read again first, so a frame labeled since the plan was made stays.
@@ -128,9 +128,11 @@ def purge_unlabeled_frames(project, plan: UnlabeledFrames) -> int:
     import pandas as pd
 
     from .annotate import migrate_staging
-    from .annotations import read_proposals, write_labels_parquet, write_proposals
+    from .annotations import proposals_lock, read_proposals, write_labels_parquet, write_proposals
+    from .contract import refuse_if_open
 
     vid = plan.video_id
+    refuse_if_open(project.layout.annotation_dir(vid), "removing its frames", force=force)
     migrate_staging(project, vid)
     names = set(plan.names) - labeled_frames(project, vid)
     if not names:
@@ -144,10 +146,11 @@ def purge_unlabeled_frames(project, plan: UnlabeledFrames) -> int:
                 path.unlink()
                 removed += 1
 
-    proposals = read_proposals(project, vid)
-    gone = proposals["image"].isin(list(names))
-    if gone.any():
-        write_proposals(project, vid, proposals[~gone])
+    with proposals_lock(project, vid):
+        proposals = read_proposals(project, vid)
+        gone = proposals["image"].isin(list(names))
+        if gone.any():
+            write_proposals(project, vid, proposals[~gone])
 
     parquet = project.layout.labels_parquet(vid)
     if parquet.is_file():

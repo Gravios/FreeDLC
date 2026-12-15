@@ -23,6 +23,7 @@ from pathlib import Path
 
 from . import ids
 from .apply import SINGLE_INDIVIDUAL
+from .contract import PROPOSAL_COLUMNS
 from .manifest import write_manifest
 from .schema import LabelsRecord
 from .util import materialize
@@ -34,6 +35,7 @@ __all__ = [
     "write_collected_data",
     "write_labels_parquet",
     "PROPOSAL_COLUMNS",
+    "proposals_lock",
     "read_proposals",
     "write_proposals",
     "copy_frames",
@@ -188,15 +190,17 @@ def write_collected_data(wide, path: str | Path) -> Path:
 
 
 def write_labels_parquet(df, path: str | Path) -> Path:
-    """Write a long-format labels DataFrame to Parquet (needs pyarrow)."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path, index=False)
-    return path
+    """Write a long-format labels DataFrame to Parquet (needs pyarrow), whole and renamed into place."""
+    from .contract import write_whole
+
+    return write_whole(path, lambda partial: df.to_parquet(partial, index=False))
 
 
-#: the columns of ``proposals.parquet``: labels' plus the model's likelihood
-PROPOSAL_COLUMNS = ["image", "individual", "bodypart", "x", "y", "likelihood"]
+def proposals_lock(project, video_id: str):
+    """Held while ``video_id``'s ``proposals.parquet`` is read and rewritten (napari-freedlc prunes it too)."""
+    from .contract import file_lock
+
+    return file_lock(project.layout.proposals_parquet(video_id))
 
 
 def read_proposals(project, video_id: str):
