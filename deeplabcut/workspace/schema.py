@@ -71,6 +71,8 @@ class ProjectConfig:
     notes: str = ""
     #: the ``[display]`` table: marker colors and sizes, skeleton line colors (see display.py)
     display: dict[str, Any] = field(default_factory=dict)
+    #: the ``[groups]`` table: group name -> video id patterns (see groups.py)
+    groups: dict[str, Any] = field(default_factory=dict)
     schema_version: int = SCHEMA_VERSION
     #: keys and tables FreeDLC does not use (napari-freedlc's ``[napari]``, say), kept as they are
     #: when the project is written again
@@ -90,6 +92,16 @@ class ProjectConfig:
                 raise ValueError(f"skeleton edges must be [a, b] pairs, got {edge!r}")
         parse_display(self.display, bodyparts=[*self.bodyparts, *self.unique_bodyparts],
                       skeleton=self.skeleton)
+        from .groups import parse_groups
+
+        parse_groups(self.groups)
+
+    @property
+    def video_groups(self):
+        """The ``[groups]`` table, checked: a :class:`~.groups.Groups` (empty without the table)."""
+        from .groups import parse_groups
+
+        return parse_groups(self.groups)
 
     @property
     def style(self):
@@ -109,6 +121,8 @@ class ProjectConfig:
         extra = data.pop("extra")
         if not data["display"]:  # no empty [display] table in project.toml
             del data["display"]
+        if not data["groups"]:
+            del data["groups"]
         return {**data, **{k: v for k, v in extra.items() if k not in data}}
 
 

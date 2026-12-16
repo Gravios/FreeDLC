@@ -516,7 +516,7 @@ Training uses every video that has a `labels.parquet`.
 | `--train-list FILE` | - | frames to train on and never test on; see "Keeping frames out of the test set" |
 | `--batch-size` | `8` | |
 | `--detector-epochs` | `0` | above 0 trains a top-down model (detector, then pose) |
-| `--train-fraction` | `0.95` | share of images used for training; the rest are the test set |
+| `--train-fraction` | `0.95` | share of images used for training; the rest are the test set (per group with `[groups]`, see "Mixed groups") |
 | `--seed` | `0` | |
 | `--device` | auto | e.g. `cuda:0`, `cpu` |
 | `--rotate180 [P]` | off | also turn images by 180 degrees, with probability P (0.5 if not given); see Augmentation |
@@ -698,6 +698,30 @@ tested on. Without a list the split is the same as before. Training reports how
 many listed frames it keeps and how many frames the test set is drawn from, and
 stops before it starts when every labeled frame is on the list. Listed frames
 that are no longer labeled are skipped.
+
+### Mixed groups of animals or setups: `[groups]`
+
+A project mixing kinds of videos -- white and brown rats, two arenas, cohorts --
+names its groups in `project.toml`, each a list of patterns the video ids of the
+group match (`*` any text, `?` one character, `[ab]` one of the listed):
+
+```toml
+[groups]
+white = ["thakorn-wl-*"]
+brown = ["thakorn-br-*", "pilot-br-*"]
+```
+
+Training then picks the test frames per group: every group gives its own share
+(`--train-fraction`) of its labeled frames, and at least one when it has two or more,
+so a small group is tested on too. A plain random split over all frames often leaves a
+group of a few dozen frames out of the test set altogether, and the model's test
+error then says nothing about it. A video belongs to the first group, in the table's
+order, that one of its patterns matches; videos matching none form the group `other`
+(a name the table cannot use). Frames on a `--train-list` stay in training as before,
+within their group. Without the table the split is the one it always was.
+
+`fdlc videos` shows each video's group, and `fdlc train` says how many frames each
+group gives to training and to the test set.
 
 ### Augmentation
 

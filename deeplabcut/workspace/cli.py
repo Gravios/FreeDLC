@@ -1037,9 +1037,14 @@ def cmd_videos(args) -> int:
             return code
         print()
     header = ["video id", "original", "processed", "labels in", "frames o/p", "labeled"]
+    groups = project.config.video_groups
+    if groups:
+        header.append("group")
     rows, notes = [], []
     for vid in project.video_ids():
         row, problems = _video_row(project, vid)
+        if groups:
+            row = [*row, groups.group_of(vid)]
         rows.append(row)
         notes += [f"  ! {vid}: {problem}" for problem in problems]
     if not rows:

@@ -148,7 +148,7 @@ def labels_to_coco(labels_by_video, bodyparts, *, image_dims: dict | None = None
 
 
 def split_coco(
-    coco: dict, *, train_fraction: float = 0.95, seed: int | None = 0, keep_in_train=None,
+    coco: dict, *, train_fraction: float = 0.95, seed: int | None = 0, keep_in_train=None, group_of=None,
 ) -> tuple[dict, dict]:
     """Split a COCO dict into (train, test) by image (annotations follow their image).
 
@@ -157,9 +157,17 @@ def split_coco(
     them is tested on. The test set, ``1 - train_fraction`` of all images as before,
     is drawn from the others; when they are fewer, all of them are tested on.
 
+    ``group_of(file_name) -> group`` splits each group on its own (see groups.py): a
+    group gives ``1 - train_fraction`` of its images to the test set, and at least one
+    when it has two or more that may be tested on, so a small group is tested too.
+    Without it, the images form one group and the split is the one it always was.
+
     Raises:
         ValueError: if ``keep_in_train`` leaves no image to test on.
     """
+    if group_of is not None:
+        return _split_by_group(coco, train_fraction=train_fraction, seed=seed, keep_in_train=keep_in_train,
+                               group_of=group_of)
     keep = set(keep_in_train or ())
     kept = [im for im in coco["images"] if im["file_name"] in keep]
     rest = [im for im in coco["images"] if im["file_name"] not in keep]
@@ -170,6 +178,38 @@ def split_coco(
     n_test = min(len(rest), len(coco["images"]) - round(len(coco["images"]) * train_fraction))
     # the test frames are taken from the end, so without a list the split is the one it always was
     train_ids = {im["id"] for im in kept} | {im["id"] for im in rest[:len(rest) - n_test]}
+
+    def _subset(ids: set[int]) -> dict:
+        return {
+            "images": [im for im in coco["images"] if im["id"] in ids],
+            "annotations": [a for a in coco["annotations"] if a["image_id"] in ids],
+            "categories": coco["categories"],
+        }
+
+    all_ids = {im["id"] for im in coco["images"]}
+    return _subset(train_ids), _subset(all_ids - train_ids)
+
+
+def _split_by_group(coco: dict, *, train_fraction: float, seed, keep_in_train, group_of) -> tuple[dict, dict]:
+    keep = set(keep_in_train or ())
+    groups: dict[str, list[dict]] = {}
+    for im in coco["images"]:
+        groups.setdefault(group_of(im["file_name"]), []).append(im)
+    if keep and all(im["file_name"] in keep for im in coco["images"]):
+        raise ValueError(f"all {len(coco['images'])} labeled frame(s) are in the training list; "
+                         "label new frames to have something to test on")
+    rng = random.Random(seed)
+    train_ids: set[int] = set()
+    for name in sorted(groups):  # sorted: the same split whatever order the videos come in
+        images = groups[name]
+        kept = [im for im in images if im["file_name"] in keep]
+        rest = [im for im in images if im["file_name"] not in keep]
+        rng.shuffle(rest)
+        n_test = len(images) - round(len(images) * train_fraction)
+        if n_test == 0 and train_fraction < 1 and len(rest) >= 2:
+            n_test = 1  # a small group is tested on too
+        n_test = min(n_test, len(rest))
+        train_ids |= {im["id"] for im in kept} | {im["id"] for im in rest[:len(rest) - n_test]}
 
     def _subset(ids: set[int]) -> dict:
         return {
@@ -201,6 +241,7 @@ def export_coco_dataset(
     labels_provider=None,
     frames: str | None = None,
     keep_in_train=None,
+    groups=None,
 ) -> tuple[Path, Path]:
     """Stage a COCO dataset for training under ``dest``.
 
@@ -218,6 +259,9 @@ def export_coco_dataset(
 
     ``keep_in_train`` names frames (``<video_id>/<image>``) that must be trained on,
     never tested on (see :func:`split_coco`).
+
+    ``groups`` (a :class:`~.groups.Groups`; by default the project's ``[groups]``)
+    splits each group of videos on its own; without groups the split is by image.
 
     Returns ``(train_json_path, test_json_path)``.
 
@@ -276,7 +320,12 @@ def export_coco_dataset(
     coco = labels_to_coco(labels_by_video, project.config.bodyparts, image_dims=image_dims)
     if not coco["images"]:
         raise ValueError("no labeled frame has a readable image; there is nothing to train on")
-    train, test = split_coco(coco, train_fraction=train_fraction, seed=seed, keep_in_train=keep_in_train)
+    groups = project.config.video_groups if groups is None else groups
+    group_by_video = groups.by_video(video_ids) if groups else None
+    train, test = split_coco(
+        coco, train_fraction=train_fraction, seed=seed, keep_in_train=keep_in_train,
+        group_of=(lambda name: group_by_video[name.split("/", 1)[0]]) if group_by_video else None,
+    )
     if keep_in_train:
         present = {im["file_name"] for im in coco["images"]}
         held = len(set(keep_in_train) & present)
@@ -288,6 +337,13 @@ def export_coco_dataset(
     files_log.info("dataset %s", shown(dest))
     files_log.info("  train   %s (%d image(s))", shown(train_path), len(train["images"]))
     files_log.info("  test    %s (%d image(s))", shown(test_path), len(test["images"]))
+    if group_by_video:
+        for name in groups.names:
+            counted = [sum(group_by_video[im["file_name"].split("/", 1)[0]] == name for im in part["images"])
+                       for part in (train, test)]
+            if sum(counted):
+                videos = sum(group == name for group in group_by_video.values())
+                log.info("group %s: %d video(s), %d frame(s) to train on, %d to test on", name, videos, *counted)
     files_log.info("  images  %s (%s to the frames above)",
                    shown(images_root), "symlinks" if link == "symlink" else "copies")
     return train_path, test_path
