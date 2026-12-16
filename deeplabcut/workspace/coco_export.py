@@ -260,8 +260,9 @@ def export_coco_dataset(
     ``keep_in_train`` names frames (``<video_id>/<image>``) that must be trained on,
     never tested on (see :func:`split_coco`).
 
-    ``groups`` (a :class:`~.groups.Groups`; by default the project's ``[groups]``)
-    splits each group of videos on its own; without groups the split is by image.
+    ``groups`` (a :class:`~.groups.Groups`; by default the project's ``[groups]``, or
+    the lab field of ``<lab>-<experimenter>-<subject>`` ids) splits each group of videos
+    on its own; when the videos form one group the split is by image, as it always was.
 
     Returns ``(train_json_path, test_json_path)``.
 
@@ -321,7 +322,9 @@ def export_coco_dataset(
     if not coco["images"]:
         raise ValueError("no labeled frame has a readable image; there is nothing to train on")
     groups = project.config.video_groups if groups is None else groups
-    group_by_video = groups.by_video(video_ids) if groups else None
+    group_by_video = groups.by_video(video_ids)
+    if len(set(group_by_video.values())) < 2:
+        group_by_video = None  # one group: the plain split
     train, test = split_coco(
         coco, train_fraction=train_fraction, seed=seed, keep_in_train=keep_in_train,
         group_of=(lambda name: group_by_video[name.split("/", 1)[0]]) if group_by_video else None,
@@ -338,7 +341,8 @@ def export_coco_dataset(
     files_log.info("  train   %s (%d image(s))", shown(train_path), len(train["images"]))
     files_log.info("  test    %s (%d image(s))", shown(test_path), len(test["images"]))
     if group_by_video:
-        for name in groups.names:
+        log.info("test frames picked per group of videos, %s", groups.describe())
+        for name in groups.names(video_ids):
             counted = [sum(group_by_video[im["file_name"].split("/", 1)[0]] == name for im in part["images"])
                        for part in (train, test)]
             if sum(counted):

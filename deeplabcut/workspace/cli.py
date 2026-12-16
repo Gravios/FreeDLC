@@ -1037,14 +1037,15 @@ def cmd_videos(args) -> int:
             return code
         print()
     header = ["video id", "original", "processed", "labels in", "frames o/p", "labeled"]
-    groups = project.config.video_groups
-    if groups:
+    group_of = project.config.video_groups.by_video(project.video_ids())
+    grouped = len(set(group_of.values())) > 1  # the column, when training splits per group
+    if grouped:
         header.append("group")
     rows, notes = [], []
     for vid in project.video_ids():
         row, problems = _video_row(project, vid)
-        if groups:
-            row = [*row, groups.group_of(vid)]
+        if grouped:
+            row = [*row, group_of[vid]]
         rows.append(row)
         notes += [f"  ! {vid}: {problem}" for problem in problems]
     if not rows:
