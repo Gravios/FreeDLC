@@ -121,6 +121,91 @@ def test_bash_completes_commands_videos_models_and_choices():
             "clip-01", "clip-02", "extra"]
 
 
+def _install(home: Path, shell, *, environ=None, platform="linux", dry_run=False):
+    from deeplabcut.workspace.completion import install
+
+    env = {"SHELL": f"/bin/{shell}"} if environ is None else environ
+    return install(cli.build_parser(), None, home=home, environ=env, platform=platform, dry_run=dry_run)
+
+
+def test_install_zsh_puts_fpath_before_oh_my_zsh_once():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        rc = home / ".zshrc"
+        rc.write_text('export ZSH="$HOME/.oh-my-zsh"\nplugins=(git)\nsource $ZSH/oh-my-zsh.sh\nalias ll="ls -l"\n')
+        before = rc.read_text()
+        _install(home, "zsh")
+        assert (home / ".zfunc" / "_fdlc").read_text().startswith("#compdef fdlc")
+        text = rc.read_text()
+        assert text.index("fpath=(~/.zfunc $fpath)") < text.index("source $ZSH/oh-my-zsh.sh")
+        assert "compinit" not in text  # oh-my-zsh runs it
+        assert (home / ".zshrc.fdlc-backup").read_text() == before
+        _install(home, "zsh")  # again (after an update): the script is rewritten, the rc left alone
+        assert rc.read_text() == text
+
+
+def test_install_zsh_without_a_zshrc_loads_completion_itself():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        _install(home, "zsh")
+        text = (home / ".zshrc").read_text()
+        assert text.index("fpath=(~/.zfunc $fpath)") < text.index("autoload -Uz compinit && compinit")
+        assert not (home / ".zshrc.fdlc-backup").exists()
+
+
+def test_install_zsh_follows_zdotdir():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        (home / "zdot").mkdir()
+        (home / "zdot" / ".zshrc").write_text("autoload -Uz compinit\ncompinit\n")
+        _install(home, None, environ={"SHELL": "/usr/bin/zsh", "ZDOTDIR": str(home / "zdot")})
+        text = (home / "zdot" / ".zshrc").read_text()
+        assert text.startswith("# fdlc tab completion") and not (home / ".zshrc").exists()
+
+
+def test_install_bash_with_and_without_bash_completion():
+    from deeplabcut.workspace import completion
+
+    saved = completion._BASH_COMPLETION_V2
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            loader = home / "bash_completion"
+            loader.write_text("")
+            completion._BASH_COMPLETION_V2 = (str(loader),)  # bash-completion 2: it finds the file itself
+            lines = _install(home, "bash")
+            assert (home / ".local/share/bash-completion/completions/fdlc").is_file()
+            assert not (home / ".bashrc").exists() and any("by itself" in line for line in lines)
+
+            completion._BASH_COMPLETION_V2 = ()  # without it: sourced from ~/.bashrc
+            _install(home, "bash", environ={"SHELL": "/bin/bash", "XDG_DATA_HOME": str(home / "xdg")})
+            assert (home / "xdg/bash-completion/completions/fdlc").is_file()
+            assert "/xdg/bash-completion/completions/fdlc ] && ." in (home / ".bashrc").read_text()
+    finally:
+        completion._BASH_COMPLETION_V2 = saved
+
+
+def test_install_bash_on_macos_uses_bash_profile():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        _install(home, "bash", platform="darwin")
+        assert "bash-completion/completions/fdlc" in (home / ".bash_profile").read_text()
+
+
+def test_install_dry_run_changes_nothing_and_unknown_shells_are_refused():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        lines = _install(home, "zsh", dry_run=True)
+        assert any(line.startswith("would write") for line in lines) and not any(home.iterdir())
+        for environ, platform in (({"SHELL": "/usr/bin/fish"}, "linux"), ({"SHELL": "/bin/zsh"}, "win32")):
+            try:
+                _install(home, None, environ=environ, platform=platform)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError((environ, platform))
+
+
 def _run_smoke() -> int:
     checks = [obj for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)]
     for chk in checks:

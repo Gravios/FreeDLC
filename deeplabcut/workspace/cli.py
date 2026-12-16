@@ -690,10 +690,18 @@ def cmd_display(args) -> int:
 
 
 def cmd_completion(args) -> int:
-    """Print the shell completion script (see :mod:`.completion` for installing it)."""
-    from .completion import completion_script
+    """Print the shell completion script, or install it (see :mod:`.completion`)."""
+    from .completion import completion_script, install
 
-    sys.stdout.write(completion_script(build_parser(), args.shell))
+    if args.shell != "install":
+        sys.stdout.write(completion_script(build_parser(), args.shell))
+        return 0
+    try:
+        lines = install(build_parser(), args.install_shell, dry_run=args.dry_run)
+    except (ValueError, OSError) as err:
+        raise CommandError(str(err)) from err
+    for line in lines:
+        print(line)
     return 0
 
 
@@ -1928,11 +1936,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dotsize", type=float, default=None, help="markers without a size of their own, in pixels")
     p.set_defaults(func=cmd_display)
 
-    p = sub.add_parser("completion", help="print tab completion for zsh or bash (commands, options, "
-                                          "the project's videos, models and runs)")
-    p.add_argument("shell", choices=("zsh", "bash"),
-                   help="zsh: save as _fdlc in a directory on $fpath; bash: save as "
-                        "~/.local/share/bash-completion/completions/fdlc")
+    p = sub.add_parser("completion", help="tab completion for zsh or bash (commands, options, the project's "
+                                          "videos, models and runs): `install` sets it up")
+    p.add_argument("shell", choices=("install", "zsh", "bash"),
+                   help="install: set it up for your shell (makes the folders, adds a line to its startup file "
+                        "if needed); zsh / bash: print the script")
+    p.add_argument("--shell", dest="install_shell", choices=("zsh", "bash"), default=None,
+                   help="with install: the shell to set up (default: your login shell, from $SHELL)")
+    p.add_argument("--dry-run", action="store_true", dest="dry_run",
+                   help="with install: say what would be written, change nothing")
     p.set_defaults(func=cmd_completion)
 
     p = sub.add_parser("version", help="FreeDLC's version and the annotation contract it keeps")

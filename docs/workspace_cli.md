@@ -47,38 +47,55 @@ Installation is described in the [README](../README.md#install).
 | `version [--json]` | FreeDLC's version and the annotation contract it keeps with napari-freedlc ([workspace_contract.md](workspace_contract.md)) |
 | `upgrade [<project>]` | convert a project made before to the current layout (see "Upgrading a project") |
 | `export <bundle>` | write the pose model as ONNX (see [onnx_export.md](onnx_export.md)) |
-| `completion zsh` / `completion bash` | tab completion for the shell (see "Tab completion") |
+| `completion install` | tab completion for zsh or bash, set up for your shell (see "Tab completion") |
 
 Every command has `--help`.
 
 ### Tab completion
 
-`fdlc completion zsh` (or `bash`) prints a completion script. Once it is installed, the
-tab key completes commands and their options, option choices (`--mode <tab>`), and
-from the project: `fdlc annotate <tab>` lists its videos, with how many frames each
-has extracted and whether labels are saved; `--model-id`, `evaluate` and `compare` list
-its models, `--run`, `--from-run` and `compare` its runs (and `latest`). The project is
-found as the commands find it: `--project` on the line, else the folder holding
-`project.toml` at or above the current one.
-
-zsh, once (the script is read when a shell starts):
+Set it up once, after installing FreeDLC:
 
 ```bash
-mkdir -p ~/.zfunc && fdlc completion zsh > ~/.zfunc/_fdlc
-# in ~/.zshrc, before compinit (oh-my-zsh calls it for you: put the line before `source $ZSH/oh-my-zsh.sh`):
-fpath=(~/.zfunc $fpath)
+fdlc completion install
 ```
 
-bash (with the bash-completion package):
+Then open a new shell. The tab key then completes commands and their options, option
+choices (`--mode <tab>`), and from the project:
 
-```bash
-mkdir -p ~/.local/share/bash-completion/completions
-fdlc completion bash > ~/.local/share/bash-completion/completions/fdlc
+```
+fdlc annotate <tab>
+clip-01  -- 20 frames extracted, labels saved
+clip-02  -- 20 frames extracted
+clip-03  -- no frames extracted yet
 ```
 
-Then open a new shell. Completing runs no Python, so it is instant; the script is made
-from the commands of the FreeDLC that wrote it, so write it again after updating
-FreeDLC. If zsh still completes the old way, remove `~/.zcompdump` and open a new shell.
+`annotate`, `extract`, `propose` and `purge` list the project's videos, with how many
+frames each has extracted and whether labels are saved; `--model-id`, `evaluate` and
+`compare` list its models; `--run`, `--from-run` and `compare` its runs (and `latest`);
+`--project` takes directories. The project is found as the commands find it:
+`--project` on the line, else the folder holding `project.toml` at or above the
+current one. Completing runs no Python, so it is instant.
+
+`install` sets up your login shell (`$SHELL`; `--shell zsh` or `--shell bash` to choose)
+on Linux and macOS, making the folders it needs, and adds a line to the shell's startup
+file only when the shell would not find the script otherwise. A startup file is copied
+to `<file>.fdlc-backup` before its first change, and `--dry-run` shows what would be
+done without doing it.
+
+| Shell | Script | Startup file |
+|---|---|---|
+| zsh | `~/.zfunc/_fdlc` | `fpath=(~/.zfunc $fpath)` in `~/.zshrc` (`$ZDOTDIR/.zshrc` if set), before compinit or oh-my-zsh is loaded; with neither there, `compinit` too |
+| bash, Linux | `~/.local/share/bash-completion/completions/fdlc` (under `$XDG_DATA_HOME` if set) | nothing when bash-completion 2 is installed (it loads the file itself); else a line sourcing it in `~/.bashrc` |
+| bash, macOS | the same | a line sourcing it in `~/.bash_profile` |
+
+The script is made from the commands of the FreeDLC that wrote it: after updating
+FreeDLC, run `fdlc completion install` again (it rewrites the script and leaves the
+startup file as it is). If zsh still completes the old way, run
+`rm -f ~/.zcompdump*; exec zsh`. Installing FreeDLC cannot do this itself: pip runs no
+code of a package when it installs it.
+
+To place the script yourself, `fdlc completion zsh` and `fdlc completion bash` print it.
+To remove it, delete the script and the lines marked `# fdlc tab completion`.
 
 **The project can be left out.** Run inside a project -- in its root or any folder
 below it -- and every command finds it, the way git finds a repository:

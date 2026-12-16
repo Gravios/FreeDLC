@@ -17,22 +17,30 @@ folders:
 - runs (``--run``, ``--from-run``, ``compare``): ``runs/<id>/``, and ``latest``;
 - directories for ``--project`` and project arguments, files elsewhere.
 
-Install for zsh (once; it is read when a shell starts)::
+``fdlc completion install`` (:func:`install`) puts the script where the user's shell
+looks for it, making the folders, and adds a marked line to the shell's startup file
+only when that shell would not find it otherwise:
 
-    mkdir -p ~/.zfunc && fdlc completion zsh > ~/.zfunc/_fdlc
-    # in ~/.zshrc, before compinit:  fpath=(~/.zfunc $fpath)
+- zsh (Linux and macOS): ``~/.zfunc/_fdlc``, and ``fpath=(~/.zfunc $fpath)`` in
+  ``~/.zshrc`` (``$ZDOTDIR``'s if set) before compinit or oh-my-zsh is loaded;
+- bash: ``~/.local/share/bash-completion/completions/fdlc`` (``$XDG_DATA_HOME``'s if
+  set), which bash-completion 2 loads by itself; without it (or on macOS, whose
+  bash-completion 1 does not look there) a line sourcing the file is added to
+  ``~/.bashrc`` (``~/.bash_profile`` on macOS).
 
-and for bash::
-
-    fdlc completion bash > ~/.local/share/bash-completion/completions/fdlc
+A startup file is copied to ``<file>.fdlc-backup`` before its first change. Installing
+again rewrites the script (after updating FreeDLC) and leaves the startup file alone.
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
-__all__ = ["completion_script", "SHELLS"]
+__all__ = ["completion_script", "install", "SHELLS"]
 
 SHELLS = ("zsh", "bash")
 
@@ -120,7 +128,7 @@ def _describe(parser: argparse.ArgumentParser, path: list[str], help_text: str =
             command.positionals.append(_Positional(name, action.help or "", action.nargs, choices, kind))
     # an optional project before another argument (`fdlc evaluate [project] model`): inside a
     # project the first word is that other argument, so offer both there
-    for first, second in zip(command.positionals, command.positionals[1:]):
+    for first, second in zip(command.positionals, command.positionals[1:], strict=False):
         if first.nargs == "?" and first.kind == DIRS and second.kind not in (DIRS, NOTHING):
             first.kind = DIRS + "+" + second.kind
     return command
@@ -439,3 +447,111 @@ def completion_script(parser: argparse.ArgumentParser, shell: str) -> str:
     if shell == "bash":
         return _bash(command)
     raise ValueError(f"no completion for {shell!r}: use one of {', '.join(SHELLS)}")
+
+
+# ------------------------------------------------------------------------------------- installing
+_MARK = "# fdlc tab completion (added by `fdlc completion install`)"
+# lines of a ~/.zshrc that load completion: the fpath line must come before the first of them
+_ZSH_LOADERS = re.compile(
+    r"^\s*(autoload\b.*\bcompinit\b|compinit\b|(source|\.)\s+\S*oh-my-zsh\.sh\b|zinit\b|antigen\s+apply\b"
+    r"|zplug\s+load\b|source\s+\S*(prezto|zim)\S*)",
+    re.MULTILINE,
+)
+_BASH_COMPLETION_V2 = (
+    "/usr/share/bash-completion/bash_completion",
+    "/usr/local/share/bash-completion/bash_completion",
+    "/opt/homebrew/share/bash-completion/bash_completion",
+    "/usr/local/opt/bash-completion@2/share/bash-completion/bash_completion",
+)
+
+
+def detect_shell(environ=None) -> str | None:
+    """"zsh" or "bash" from ``$SHELL`` (the login shell), else None."""
+    name = Path((environ if environ is not None else os.environ).get("SHELL", "")).name
+    return name if name in SHELLS else None
+
+
+def _tilde(path: Path, home: Path) -> str:
+    try:
+        return "~/" + str(path.relative_to(home))
+    except ValueError:
+        return str(path)
+
+
+def _add_to_rc(rc: Path, block: str, *, before: re.Pattern | None, dry_run: bool) -> str:
+    """Put ``block`` into ``rc`` (before the first line ``before`` matches, else at the end)."""
+    text = rc.read_text(encoding="utf-8") if rc.is_file() else ""
+    if _MARK in text:
+        return f"{rc} already has the completion line"
+    found = before.search(text) if before is not None else None
+    lines = block.rstrip("\n") + "\n"
+    new = text[: found.start()] + lines + "\n" + text[found.start():] if found else (
+        text + ("\n" if text and not text.endswith("\n") else "") + ("\n" if text else "") + lines)
+    if dry_run:
+        return f"would add to {rc}:\n{lines}"
+    if text:
+        backup = rc.with_name(rc.name + ".fdlc-backup")
+        if not backup.exists():
+            backup.write_text(text, encoding="utf-8")
+    rc.parent.mkdir(parents=True, exist_ok=True)
+    rc.write_text(new, encoding="utf-8")
+    return f"added to {rc}" + (" (before completion is loaded)" if found else "") + f":\n{lines}"
+
+
+def install(
+    parser: argparse.ArgumentParser,
+    shell: str | None = None,
+    *,
+    home: Path | None = None,
+    environ=None,
+    platform: str | None = None,
+    dry_run: bool = False,
+) -> list[str]:
+    """Install the completion script for ``shell`` (default: the login shell); what was done, as lines."""
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    home = Path(home) if home is not None else Path.home()
+    shell = shell or detect_shell(environ)
+    if platform.startswith("win"):
+        raise ValueError("tab completion is for zsh and bash; Windows shells are not supported")
+    if shell not in SHELLS:
+        raise ValueError(
+            f"cannot tell the shell from $SHELL ({environ.get('SHELL', 'unset')!r}): "
+            f"name one, `fdlc completion install --shell zsh` or `--shell bash`"
+        )
+    done: list[str] = []
+    script = completion_script(parser, shell)
+    if shell == "zsh":
+        folder = home / ".zfunc"
+        target = folder / "_fdlc"
+        zdotdir = environ.get("ZDOTDIR")
+        rc = (Path(zdotdir) if zdotdir else home) / ".zshrc"
+        block = f"{_MARK}\nfpath=({_tilde(folder, home)} $fpath)\n"
+        rc_text = rc.read_text(encoding="utf-8") if rc.is_file() else ""
+        loads = _ZSH_LOADERS.search(rc_text) is not None
+        if not loads:  # nothing loads completion yet: load it after the fpath line
+            block += "autoload -Uz compinit && compinit\n"
+        after = "open a new shell (if it still completes the old way: rm -f ~/.zcompdump*; exec zsh)"
+    else:
+        data = Path(environ["XDG_DATA_HOME"]) if environ.get("XDG_DATA_HOME") else home / ".local" / "share"
+        folder = data / "bash-completion" / "completions"
+        target = folder / "fdlc"
+        macos = platform == "darwin"
+        rc = home / (".bash_profile" if macos else ".bashrc")
+        loader = next((p for p in _BASH_COMPLETION_V2 if Path(p).is_file()), None)
+        source = _tilde(target, home)
+        block = None if loader and not macos else f"{_MARK}\n[ -f {source} ] && . {source}\n"
+        after = "open a new shell"
+    if dry_run:
+        done.append(f"would write {target}")
+    else:
+        folder.mkdir(parents=True, exist_ok=True)
+        target.write_text(script, encoding="utf-8")
+        done.append(f"wrote {target}")
+    if block is not None:
+        done.append(_add_to_rc(rc, block, before=_ZSH_LOADERS if shell == "zsh" else None, dry_run=dry_run))
+    elif shell == "bash":
+        done.append("bash-completion loads it from there by itself")
+    if not dry_run:
+        done.append(f"then {after}; after updating FreeDLC run `fdlc completion install` again")
+    return done
