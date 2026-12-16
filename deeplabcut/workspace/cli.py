@@ -6,7 +6,7 @@
 Thin wrappers around the workspace API: ``create``, ``list``,
 ``export-skeleton``, ``migrate``, ``info``, ``models``, ``add-video``, ``videos``,
 ``extract``, ``annotate``, ``apply``, ``import``,
-``label``, ``track``, ``export``, ``train``, ``evaluate``. Uses only argparse (no
+``label``, ``track``, ``export``, ``train``, ``evaluate``, ``completion``. Uses only argparse (no
 extra dependencies), and each handler calls a single workspace function, so
 parsing and dispatch are testable without torch; the
 torch-backed commands (apply/train/evaluate) simply call their (lazily
@@ -686,6 +686,14 @@ def cmd_display(args) -> int:
     style = project.config.style
     print(f"dotsize {style.dotsize if style.dotsize is not None else 'unset'}, "
           f"colormap {style.colormap or 'unset'}; {len(style.colors)} marker color(s), {len(style.sizes)} size(s)")
+    return 0
+
+
+def cmd_completion(args) -> int:
+    """Print the shell completion script (see :mod:`.completion` for installing it)."""
+    from .completion import completion_script
+
+    sys.stdout.write(completion_script(build_parser(), args.shell))
     return 0
 
 
@@ -1919,6 +1927,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--project", default=None, help=PROJECT_HELP)
     p.add_argument("--dotsize", type=float, default=None, help="markers without a size of their own, in pixels")
     p.set_defaults(func=cmd_display)
+
+    p = sub.add_parser("completion", help="print tab completion for zsh or bash (commands, options, "
+                                          "the project's videos, models and runs)")
+    p.add_argument("shell", choices=("zsh", "bash"),
+                   help="zsh: save as _fdlc in a directory on $fpath; bash: save as "
+                        "~/.local/share/bash-completion/completions/fdlc")
+    p.set_defaults(func=cmd_completion)
 
     p = sub.add_parser("version", help="FreeDLC's version and the annotation contract it keeps")
     p.add_argument("--json", action="store_true", help="as JSON: freedlc, contract, features, python")

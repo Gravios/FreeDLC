@@ -47,8 +47,38 @@ Installation is described in the [README](../README.md#install).
 | `version [--json]` | FreeDLC's version and the annotation contract it keeps with napari-freedlc ([workspace_contract.md](workspace_contract.md)) |
 | `upgrade [<project>]` | convert a project made before to the current layout (see "Upgrading a project") |
 | `export <bundle>` | write the pose model as ONNX (see [onnx_export.md](onnx_export.md)) |
+| `completion zsh` / `completion bash` | tab completion for the shell (see "Tab completion") |
 
 Every command has `--help`.
+
+### Tab completion
+
+`fdlc completion zsh` (or `bash`) prints a completion script. Once it is installed, the
+tab key completes commands and their options, option choices (`--mode <tab>`), and
+from the project: `fdlc annotate <tab>` lists its videos, with how many frames each
+has extracted and whether labels are saved; `--model-id`, `evaluate` and `compare` list
+its models, `--run`, `--from-run` and `compare` its runs (and `latest`). The project is
+found as the commands find it: `--project` on the line, else the folder holding
+`project.toml` at or above the current one.
+
+zsh, once (the script is read when a shell starts):
+
+```bash
+mkdir -p ~/.zfunc && fdlc completion zsh > ~/.zfunc/_fdlc
+# in ~/.zshrc, before compinit (oh-my-zsh calls it for you: put the line before `source $ZSH/oh-my-zsh.sh`):
+fpath=(~/.zfunc $fpath)
+```
+
+bash (with the bash-completion package):
+
+```bash
+mkdir -p ~/.local/share/bash-completion/completions
+fdlc completion bash > ~/.local/share/bash-completion/completions/fdlc
+```
+
+Then open a new shell. Completing runs no Python, so it is instant; the script is made
+from the commands of the FreeDLC that wrote it, so write it again after updating
+FreeDLC. If zsh still completes the old way, remove `~/.zcompdump` and open a new shell.
 
 **The project can be left out.** Run inside a project -- in its root or any folder
 below it -- and every command finds it, the way git finds a repository:
