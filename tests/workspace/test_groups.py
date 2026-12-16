@@ -227,6 +227,15 @@ def test_export_uses_the_default_grouping_and_one_group_keeps_the_plain_split():
             im["file_name"] for im in plain["images"]]
 
 
+def test_train_and_test_both_hold_frames_of_every_group():
+    groups = parse_groups(None)
+    coco = _coco({"stanford-jg-ra14": 50, "track-wl-ra02": 2, "track-wl-ra03": 1, "other-lab-x": 2})
+    for fraction in (0.95, 0.5, 0.05):
+        train, test = coco_export.split_coco(coco, train_fraction=fraction, seed=1,
+                                             group_of=lambda name: groups.group_of(_video_of(name)))
+        assert set(_tested(train, groups)) == set(_tested(test, groups)) == {"stanford", "track", "other"}, fraction
+
+
 def _run_smoke() -> int:
     checks = [obj for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)]
     for chk in checks:

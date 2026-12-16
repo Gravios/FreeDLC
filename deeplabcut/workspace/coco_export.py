@@ -158,8 +158,9 @@ def split_coco(
     is drawn from the others; when they are fewer, all of them are tested on.
 
     ``group_of(file_name) -> group`` splits each group on its own (see groups.py): a
-    group gives ``1 - train_fraction`` of its images to the test set, and at least one
-    when it has two or more that may be tested on, so a small group is tested too.
+    group gives ``1 - train_fraction`` of its images to the test set, and when it has two
+    or more, at least one to each set, so the training and the test set both hold frames
+    of every group.
     Without it, the images form one group and the split is the one it always was.
 
     Raises:
@@ -209,6 +210,8 @@ def _split_by_group(coco: dict, *, train_fraction: float, seed, keep_in_train, g
         if n_test == 0 and train_fraction < 1 and len(rest) >= 2:
             n_test = 1  # a small group is tested on too
         n_test = min(n_test, len(rest))
+        if n_test == len(images) and len(images) >= 2:
+            n_test -= 1  # and trained on too: both sets hold frames of every group
         train_ids |= {im["id"] for im in kept} | {im["id"] for im in rest[:len(rest) - n_test]}
 
     def _subset(ids: set[int]) -> dict:

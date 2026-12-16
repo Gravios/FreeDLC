@@ -702,9 +702,9 @@ that are no longer labeled are skipped.
 ### Mixed groups of animals or setups: `[groups]`
 
 Training picks its test frames per group of videos: every group gives the same share
-(`--train-fraction`) of its labeled frames to the test set, and at least one when it
-has two or more, so each group -- the Stanford videos and the track data, say -- is
-both trained and tested on. A plain random split over all frames often leaves a small
+(`--train-fraction`) of its labeled frames to the test set, and a group with two or
+more frames at least one to each set, so the training and the test set both hold
+frames of every group -- the Stanford videos and the track data, say. A plain random split over all frames often leaves a small
 group out of the test set altogether, and the model's test error then says nothing
 about it.
 
