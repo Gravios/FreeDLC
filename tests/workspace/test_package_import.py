@@ -99,6 +99,108 @@ def test_unknown_names_and_subpackages():
     assert out.splitlines() == ["refused", "deeplabcut.workspace"], out
 
 
+_PARSED: dict[Path, list] = {}
+
+
+def _top_level(path: Path) -> list:
+    """The statements a module runs when imported (``if TYPE_CHECKING`` left out), parsed once."""
+    if path not in _PARSED:
+        _PARSED[path] = list(_ImportOrder.statements(ast.parse(path.read_text(encoding="utf-8")).body))
+    return _PARSED[path]
+
+
+class _ImportOrder:
+    """Python's order of top-level imports, followed over the package's source without running it.
+
+    It reports ``from M import name`` reached while M is still being imported and has not
+    defined ``name`` yet: the circular imports Python fails on ("partially initialized
+    module"). The package's ``__init__`` used to import everything in one fixed order,
+    which hid them; now any module can be the first one imported.
+    """
+
+    def __init__(self):
+        self.state: dict[str, str] = {}
+        self.defined: dict[str, set[str]] = {}
+        self.stack: list[str] = []
+        self.problems: list[str] = []
+
+    @staticmethod
+    def path_of(mod: str) -> Path | None:
+        base = REPO.joinpath(*mod.split("."))
+        if (base / "__init__.py").is_file():
+            return base / "__init__.py"
+        return base.with_suffix(".py") if base.with_suffix(".py").is_file() else None
+
+    @staticmethod
+    def statements(body):
+        for node in body:
+            if isinstance(node, ast.If):
+                if "TYPE_CHECKING" not in ast.unparse(node.test):
+                    yield from _ImportOrder.statements(node.body)
+                    yield from _ImportOrder.statements(node.orelse)
+            elif isinstance(node, ast.Try):
+                yield from _ImportOrder.statements(node.body)
+            else:
+                yield node
+
+    def ensure(self, mod: str) -> None:
+        if not mod.startswith("deeplabcut") or self.path_of(mod) is None:
+            return
+        parts = mod.split(".")
+        for i in range(1, len(parts)):
+            self.ensure(".".join(parts[:i]))
+        if mod not in self.state:
+            self.run(mod)
+
+    def run(self, mod: str) -> None:
+        path = self.path_of(mod)
+        self.state[mod], self.defined[mod] = "running", set()
+        self.stack.append(mod)
+        package = mod.split(".") if path.name == "__init__.py" else mod.split(".")[:-1]
+        for node in _top_level(path):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.ensure(alias.name)
+                    self.defined[mod].add(alias.asname or alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom):
+                base = package[: len(package) - node.level + 1] if node.level else []
+                target = ".".join(base + ([node.module] if node.module else [])) if node.level else node.module
+                self.ensure(target or "")
+                for alias in node.names:
+                    if alias.name == "*":
+                        continue
+                    if self.path_of(f"{target}.{alias.name}") is not None:
+                        self.ensure(f"{target}.{alias.name}")
+                    elif self.state.get(target) == "running" and alias.name not in self.defined.get(target, set()):
+                        self.problems.append(f"{mod}: from {target} import {alias.name} ({' -> '.join(self.stack)})")
+                    self.defined[mod].add(alias.asname or alias.name)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                self.defined[mod].add(node.name)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                for target_node in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    self.defined[mod].update(n.id for n in ast.walk(target_node) if isinstance(n, ast.Name))
+        self.state[mod] = "done"
+        self.stack.pop()
+
+
+def test_no_circular_import_whichever_module_is_imported_first():
+    modules = []
+    for path in sorted(PACKAGE.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        parts = path.relative_to(REPO).with_suffix("").parts
+        modules.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+    problems: set[str] = set()
+    for module in modules:
+        order = _ImportOrder()
+        try:
+            order.ensure(module)
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        problems.update(order.problems)
+    assert not problems, "\n".join(sorted(problems))
+
+
 def _run_smoke() -> int:
     checks = [obj for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)]
     for chk in checks:

@@ -15,7 +15,6 @@ import numpy as np
 import pandas as pd
 from tqdm import trange
 
-from deeplabcut.post_processing import columnwise_spline_interp
 from deeplabcut.utils import auxiliaryfunctions
 
 
@@ -71,6 +70,7 @@ class TrackletManager:
         self._label_pairs = None
 
     def _load_tracklets(self, tracklets, auto_fill):
+        from deeplabcut.post_processing import columnwise_spline_interp  # here: post_processing imports this package
         header = tracklets.pop("header")
         self.scorer = header.get_level_values("scorer").unique().to_list()
         bodyparts = header.get_level_values("bodyparts")
@@ -223,6 +223,7 @@ class TrackletManager:
         self._xy = self.xy.copy()
 
     def load_tracklets_from_hdf(self, filename):
+        from deeplabcut.post_processing import columnwise_spline_interp  # here: post_processing imports this package
         self.filename = filename
         df = pd.read_hdf(filename)
 

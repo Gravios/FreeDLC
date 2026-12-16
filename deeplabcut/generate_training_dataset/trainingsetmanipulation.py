@@ -23,7 +23,6 @@ import pandas as pd
 import yaml
 from PIL import Image
 
-import deeplabcut.compat as compat
 import deeplabcut.generate_training_dataset.metadata as metadata
 from deeplabcut.core.config import ProjectConfig, read_config
 from deeplabcut.core.engine import Engine
@@ -1011,6 +1010,8 @@ def create_training_dataset(
         )
     """
     import scipy.io as sio
+
+    import deeplabcut.compat as compat  # here: compat imports this package (a circular import at module level)
 
     if windows2linux:
         # DeprecationWarnings are silenced since Python 3.2 unless triggered in __main__

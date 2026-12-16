@@ -31,7 +31,6 @@ from deeplabcut.pose_estimation_pytorch.data.dlcloader import DLCLoader
 from deeplabcut.pose_estimation_pytorch.modelzoo import (
     get_super_animal_project_config_path,
 )
-from deeplabcut.utils.pseudo_label import calculate_iou
 
 
 def get_pose_predictions(
@@ -135,6 +134,7 @@ def prepare_memory_replay_dataset(
     device: str | None = None,
 ):
     """Need to first run inference on the source project train file."""
+    from deeplabcut.utils.pseudo_label import calculate_iou  # here: utils.pseudo_label imports pose_estimation_pytorch
     project_root = loader.project_path.resolve()
     source_dataset_folder = Path(source_dataset_folder).resolve()
 

@@ -48,7 +48,6 @@ from tqdm import trange
 
 from deeplabcut.core.deprecation import renamed_parameter
 from deeplabcut.core.engine import Engine
-from deeplabcut.pose_estimation_pytorch.config import PoseConfig
 from deeplabcut.utils import auxfun_multianimal, auxiliaryfunctions, visualization
 from deeplabcut.utils.auxfun_videos import VideoWriter, collect_video_paths
 from deeplabcut.utils.video_processor import (
@@ -671,6 +670,9 @@ def create_labeled_video(
         )
         model_config_path = Path(config).parent / model_folder / "train" / Engine.PYTORCH.pose_cfg_name
         if model_config_path.exists():
+            # imported here: pose_estimation_pytorch.config imports deeplabcut.utils, which imports this module
+            from deeplabcut.pose_estimation_pytorch.config import PoseConfig
+
             model_config = PoseConfig.from_yaml(model_config_path)
             if model_config.select("train_settings.weight_init.memory_replay"):
                 superanimal_name = model_config["train_settings"]["weight_init"]["dataset"]
@@ -1294,6 +1296,8 @@ def create_video_with_all_detections(
 
             bboxes_pcutoff = 0.6
             if pytorch_cfg := (metadata.get("data") or {}).get("pytorch-config"):
+                from deeplabcut.pose_estimation_pytorch.config import PoseConfig  # see create_labeled_video
+
                 bboxes_pcutoff = PoseConfig.from_any(pytorch_cfg).select("detector.model.box_score_thresh") or 0.6
             bboxes_color = (255, 0, 0)
 
