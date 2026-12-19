@@ -826,7 +826,7 @@ def test_extract_from_run_reports_what_it_cannot_use():
         assert code == 2 and "only apply with --from-run" in out
         for extra in (["--best", "4", "-n", "3"], ["--no-propose", "--propose-all"]):
             code, out = _run(["extract", "--from-run", "latest", "--project", ws_root, *extra])
-            assert code == 2 and ("--best must be between 0 and -n (3)" in out or "not both" in out), out
+            assert code == 2 and ("--best must be between 0 and --count (3)" in out or "not both" in out), out
 
 
 def test_add_frames_skips_existing_and_out_of_range_indices():

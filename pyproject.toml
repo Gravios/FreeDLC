@@ -58,6 +58,7 @@ dependencies = [
   "tables>3.8",
   "timm",
   "tomli-w>=1.0",
+  "cli-lexicon @ git+https://github.com/Gravios/cli-lexicon.git",  # the shared CLI lexicon: completion engine, doctor report
   "torch>=2",
   "torchvision",
   "tqdm",

@@ -1,0 +1,34 @@
+# cli-lexicon.toml -- fdlc's place in the shared command-line lexicon (github.com/Gravios/cli-lexicon,
+# LEXICON.md): the vocabulary fdlc shares with fiber-kit's fk, neurosuite-3's ndm and mufasa.
+# tests/workspace/test_cli_lexicon.py runs `cli-lexicon check` on fdlc's parser with this file.
+tool = "fdlc"
+context = "project"          # -p/--project; the project the current folder is in by default
+lexicon = 1
+
+[[exempt]]
+rule = "L2"
+where = "fdlc extract"
+spelling = "-n"
+reason = "-n is still the frame count (with a warning); --count is its name, -n becomes the dry run"
+until = "the release after next"
+
+[[exempt]]
+rule = "L2"
+where = "fdlc annotate"
+spelling = "-n"
+reason = "-n is still the frame count (with a warning); --count is its name, -n becomes the dry run"
+until = "the release after next"
+
+[[exempt]]
+rule = "L2"
+where = "fdlc import labels"
+spelling = "-n"
+reason = "-n is still the frame count (with a warning); --count is its name, -n becomes the dry run"
+until = "the release after next"
+
+[[exempt]]
+rule = "L3"
+where = "fdlc import labels"
+spelling = "--overwrite"
+reason = "--overwrite is the old spelling of --replace (replace markers already labeled), not of --force"
+until = "the release after next"

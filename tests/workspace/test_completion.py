@@ -52,7 +52,7 @@ def _bash_complete(script: str, cwd: Path, words: list[str]) -> list[str]:
         quoted = " ".join("'" + w.replace("'", "'\\''") + "'" for w in words)
         probe = (
             f'source "{path}"; COMP_WORDS=({quoted}); COMP_CWORD=$(( ${{#COMP_WORDS[@]}} - 1 )); '
-            'COMPREPLY=(); _fdlc; printf "%s\\n" "${COMPREPLY[@]}"'
+            'COMPREPLY=(); _fdlc_complete; printf "%s\\n" "${COMPREPLY[@]}"'
         )
         out = subprocess.run(["bash", "-c", probe], cwd=cwd, capture_output=True, text=True, check=True).stdout
     return sorted(line for line in out.splitlines() if line)
@@ -73,7 +73,7 @@ def test_both_scripts_name_every_command_and_alias():
 
 def test_the_cli_prints_the_scripts_and_refuses_other_shells():
     assert _script("zsh").startswith("#compdef fdlc")
-    assert "complete -o default -F _fdlc fdlc" in _script("bash")
+    assert "-F _fdlc_complete fdlc" in _script("bash")
     try:
         completion_script(cli.build_parser(), "fish")
     except ValueError as err:
@@ -164,7 +164,7 @@ def test_install_zsh_follows_zdotdir():
 
 
 def test_install_bash_with_and_without_bash_completion():
-    from deeplabcut.workspace import completion
+    from cli_lexicon import completion
 
     saved = completion._BASH_COMPLETION_V2
     try:

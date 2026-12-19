@@ -153,6 +153,9 @@ def cmd_list_preprocess(args) -> int:
         print(f"  {describe(config)}")
         return 0
     found = available_configs()
+    if getattr(args, "json", False):
+        print(json.dumps([{"name": name, "label": label, "path": str(path)} for name, label, path in found], indent=1))
+        return 0
     if not found:
         print("no preprocess configs")
         return 0
@@ -250,6 +253,9 @@ def cmd_preprocess(args) -> int:
 
 
 def cmd_list_skeletons(args) -> int:
+    if not args.name and getattr(args, "json", False):
+        print(json.dumps(list(skeleton_lib.available_skeletons()), indent=1))
+        return 0
     if not args.name:
         names = skeleton_lib.available_skeletons()
         print("\n".join(names) if names else "no skeleton configs bundled")
@@ -323,6 +329,21 @@ class CommandError(Exception):
 #: help text of every project argument that may be left out
 PROJECT_HELP = ("project root or its project.toml (default: the project the current directory is in, "
                 "found by looking upwards)")
+
+
+def _project_option(p) -> None:
+    """-p/--project beside a command's optional project word (the lexicon's context option); main() puts
+    it into args.project."""
+    p.add_argument("-p", "--project", dest="project_opt", default=None, metavar="PROJECT", help=PROJECT_HELP)
+
+
+class _CountAction(argparse.Action):
+    """--count N, and -n N as its old spelling: -n is the lexicon's dry run (cli-lexicon), so it warns."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if option_string == "-n":
+            print("fdlc: -n as a count is the old spelling: use --count (-n will be the dry run)", file=sys.stderr)
+        setattr(namespace, self.dest, values)
 
 
 def _is_project(path) -> bool:
@@ -399,7 +420,7 @@ def _extract_from_run(args) -> int:
         return 2
     n_best = args.best if args.best is not None else args.n // 2
     if not 0 <= n_best <= args.n:
-        print(f"--best must be between 0 and -n ({args.n}), got {n_best}")
+        print(f"--best must be between 0 and --count ({args.n}), got {n_best}")
         return 2
     if args.no_propose and args.propose_all:
         print("give --no-propose or --propose-all, not both")
@@ -705,6 +726,70 @@ def cmd_completion(args) -> int:
     return 0
 
 
+def cmd_help(args) -> int:
+    """`fdlc help [topic]`: the commands, or one command's help."""
+    if args.topic:
+        try:
+            return main([args.topic, "--help"])
+        except SystemExit as err:   # argparse ends --help with SystemExit(0), a wrong topic with 2
+            return int(err.code or 0)
+    build_parser().print_help()
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    """`fdlc doctor`: what FreeDLC needs, one line each (cli-lexicon's report: ok / warn / FAIL)."""
+    import importlib.util
+    import shutil
+
+    from cli_lexicon.report import Report
+
+    from .util import code_version
+
+    r = Report(as_json=args.json)
+    if not args.json:
+        print(f"FreeDLC {code_version() or 'unknown'} ({Path(__file__).resolve().parent.parent})")
+    r("ok" if sys.version_info >= (3, 11) else "fail", f"Python {sys.version.split()[0]}", sys.executable)
+    for mod, need in (("numpy", True), ("pandas", True), ("pyarrow", True), ("cv2", True), ("torch", True),
+                      ("napari", False), ("tomli_w", True)):
+        if importlib.util.find_spec(mod) is None:
+            r("fail" if need else "warn", mod, "not installed" + ("" if need else " (fdlc annotate needs it)"))
+            continue
+        try:
+            m = __import__(mod)
+            r("ok", mod, str(getattr(m, "__version__", "")))
+        except Exception as err:  # noqa: BLE001 - a broken install
+            r("fail" if need else "warn", mod, f"does not import ({type(err).__name__}: {err})")
+    if importlib.util.find_spec("torch") is not None:
+        try:
+            import torch
+            if torch.cuda.is_available():
+                r("ok", "GPU", ", ".join(torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())))
+            else:
+                r("info", "GPU", "none that PyTorch can use: training and apply run on the CPU")
+        except Exception as err:  # noqa: BLE001
+            r("warn", "GPU", f"PyTorch could not ask ({type(err).__name__})")
+    ff = shutil.which("ffmpeg")
+    r("ok" if ff else "warn", "ffmpeg", ff or "not on PATH: preprocess and label need it")
+    from cli_lexicon import completion as lc
+
+    found = [lc.targets("fdlc", sh) for sh in lc.SHELLS if lc.targets("fdlc", sh).is_file()]
+    if not found:
+        r("warn", "tab completion", "not installed: fdlc completion install")
+    for path in found:
+        st = lc.stamp(path)
+        made = st[1] if st else None
+        r("ok" if made == (code_version() or "unknown") else "warn", "tab completion",
+          f"{path}" + ("" if made == (code_version() or "unknown") else
+                       f" was made by FreeDLC {made or 'before the lexicon'}: fdlc completion install"))
+    try:
+        project = _open_project(args.project)
+        r("ok", "project", str(project.layout.project_toml))
+    except (FileNotFoundError, ValueError, SystemExit, CommandError):
+        r("info", "project", "none here (pass --project, or run inside a project)")
+    return r.finish(f"FreeDLC {code_version() or 'unknown'}")
+
+
 def cmd_version(args) -> int:
     """FreeDLC's version, and what napari-freedlc may rely on (the annotation contract)."""
     from .contract import CONTRACT_VERSION, FEATURES
@@ -751,7 +836,7 @@ def cmd_upgrade(args) -> int:
         for problem in plan.problems:
             print(f"  ! {problem}")
         return 2
-    if not args.yes:
+    if not args.yes or args.dry_run:
         print(f"nothing moved yet: add --yes to move the files of {plan.n_videos} video(s) into "
               "sources/videos/<kind>/<id>.<ext> and <id>.toml")
         return 0
@@ -765,6 +850,14 @@ def cmd_upgrade(args) -> int:
 def cmd_info(args) -> int:
     project = _open_project(args.project)
     c = project.config
+    if args.json:
+        runs = {kind: len(project.runs(kind)) for kind in ("train", "evaluate", "analyze")}
+        print(json.dumps({"project": str(project.layout.project_toml.parent), "task": c.task,
+                          "experimenters": list(c.experimenters), "bodyparts": list(c.bodyparts),
+                          "multi_animal": c.multi_animal, "individuals": list(c.individuals or []),
+                          "videos": len(project.videos()), "annotated": len(project.annotated_videos()),
+                          "models": len(project.models()), "runs": runs}, indent=1))
+        return 0
     print(f"task:          {c.task}")
     print(f"experimenters: {', '.join(c.experimenters) or '-'}")
     print(f"bodyparts:     {', '.join(c.bodyparts)}")
@@ -1541,7 +1634,7 @@ def cmd_purge(args) -> int:
     if not plans:
         print("nothing to remove")
         return 0
-    if not args.yes:
+    if not args.yes or args.dry_run:
         print(f"nothing removed yet: add --yes to remove {' and '.join(summary for summary, _ in plans)}")
         return 0
     for _, remove in plans:
@@ -1581,14 +1674,16 @@ def build_parser() -> argparse.ArgumentParser:
     listed = p.add_subparsers(dest="what", metavar="{skeletons,preprocess}", required=True)
     q = listed.add_parser("preprocess", help="list the preprocess configs, or show one")
     q.add_argument("name", nargs="?", help="config to describe (default: list every name)")
+    q.add_argument("--json", action="store_true", help="as JSON")
     q.set_defaults(func=cmd_list_preprocess)
     q = listed.add_parser("skeletons", help="list the installed skeleton configs, or show one")
     q.add_argument("name", nargs="?", help="skeleton config to describe (default: list every name)")
+    q.add_argument("--json", action="store_true", help="as JSON")
     q.set_defaults(func=cmd_list_skeletons)
 
     p = sub.add_parser("background", help="background plates of the project's labeled videos, "
                        "for `preprocess --underlay`")
-    p.add_argument("--project", default=None, help=PROJECT_HELP)
+    p.add_argument("-p", "--project", default=None, help=PROJECT_HELP)
     p.add_argument("--name", default="default", help="plates folder name under backgrounds/ (default: default)")
     p.add_argument("--frames", choices=Layout.VIDEO_KINDS[::-1], default="processed",
                    help="frame set to read: the one the model was trained on (default: processed)")
@@ -1601,7 +1696,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("root", nargs="?", metavar="DIR", help="folder searched recursively for videos")
     p.add_argument("--config", help="named configuration, or a .toml file (see `fdlc list preprocess`)")
     p.add_argument("-n", "--dry-run", action="store_true", dest="dry_run", help="list what would be encoded")
-    p.add_argument("--overwrite", action="store_true",
+    p.add_argument("--force", "--overwrite", action="store_true", dest="overwrite",
                    help="encode videos again even where the output exists (replaced once the new one is done)")
     p.add_argument("-j", "--jobs", type=int, default=1, metavar="N",
                    help="encode N videos at a time (default: 1; each ffmpeg already uses several cores)")
@@ -1642,6 +1737,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("export-skeleton", help="export a project's skeleton as a named config")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
+    _project_option(p)
     p.add_argument("--name", help="config name (default: the project's task)")
     p.add_argument("--out", default=".fdlc/skeletons", help="output directory (default: .fdlc/skeletons)")
     p.add_argument("--description", default="", help="description recorded in the config")
@@ -1662,15 +1758,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("upgrade", help="convert a project to the current layout (lists the moves; --yes makes them)")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
-    p.add_argument("--yes", action="store_true", help="move the files; without it, only list the moves")
+    _project_option(p)
+    p.add_argument("-y", "--yes", action="store_true", help="move the files; without it, only list the moves")
+    p.add_argument("-n", "--dry-run", action="store_true", dest="dry_run",
+                   help="list the moves and make none (also with --yes)")
     p.set_defaults(func=cmd_upgrade)
 
     p = sub.add_parser("info", help="summarize a workspace project")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
+    _project_option(p)
+    p.add_argument("--json", action="store_true", help="as JSON")
     p.set_defaults(func=cmd_info)
 
     p = sub.add_parser("models", help="list model bundles, or import one from another project")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
+    _project_option(p)
     p.add_argument("--import", dest="import_source", metavar="SOURCE", default=None,
                    help="copy a model into this project: a bundle folder (<project>/models/<id>), or another "
                         "project, whose latest model -- or --model-id -- is taken; then propose, apply and "
@@ -1680,6 +1782,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("add-video", help="register one or more source videos (files, folders, or globs)")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
+    _project_option(p)
     p.add_argument("videos", nargs="+", help="video files, directories, or glob patterns")
     p.add_argument("--link", choices=["symlink", "copy", "reference"], default="symlink",
                    help="how to materialize media: symlink (default), copy, or reference (record path only)")
@@ -1696,24 +1799,26 @@ def build_parser() -> argparse.ArgumentParser:
                        help="extract annotation frames from a registered video")
     p.add_argument("video", nargs="?", help="registered video id, or a path whose name matches one")
     p.add_argument("--all", action="store_true", help="extract from every registered (original) video")
-    p.add_argument("--project", default=None, help=PROJECT_HELP)
-    p.add_argument("-n", type=int, default=20, dest="n", help="number of frames to extract (default: 20)")
+    p.add_argument("-p", "--project", default=None, help=PROJECT_HELP)
+    p.add_argument("--count", "-n", type=int, default=20, dest="n", action=_CountAction,
+                   help="number of frames to extract (default: 20; -n is the old spelling)")
     p.add_argument("--mode", choices=("uniform", "kmeans"), default="uniform",
                    help="uniform (evenly spaced) or kmeans (content-clustered)")
     p.add_argument("--sample-stride", type=int, default=None, dest="sample_stride",
                    help="kmeans only: decode every Nth frame when clustering (default: ~1 per second)")
     p.add_argument("--jobs", "-j", type=int, default=1,
                    help="with --all, extract this many videos in parallel (one process each)")
-    p.add_argument("--overwrite", action="store_true", help="re-extract even if frames already exist")
+    p.add_argument("--force", "--overwrite", action="store_true", dest="overwrite",
+                   help="re-extract even if frames already exist (--overwrite: the old spelling)")
     p.add_argument("--match-original", action="store_true", dest="match_original",
                    help="re-read the processed frames from the processed video registered now, at the "
                         "frames already extracted from the original (keeps the selection and the labels)")
     p.add_argument("--from-run", dest="from_run", metavar="RUN",
-                   help="add -n frames per video from an analyze run (id, unique prefix, 'latest' or "
+                   help="add --count frames per video from an analyze run (id, unique prefix, 'latest' or "
                         "directory): --best of the frames it was surest of, the rest from those showing at "
                         "most --max-shown markers; its positions are proposed as napari machine labels")
     p.add_argument("--best", type=int, default=None, metavar="K",
-                   help="with --from-run: how many of the -n are confident frames (default: half, rounded down)")
+                   help="with --from-run: how many of the --count are confident frames (default: half, rounded down)")
     p.add_argument("--no-propose", action="store_true", dest="no_propose",
                    help="with --from-run: add the frames without the run's marker positions")
     p.add_argument("--propose-all", action="store_true", dest="propose_all",
@@ -1728,8 +1833,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("annotate", help="open the napari annotator on a video (extracts frames if needed)")
     p.add_argument("video", help="registered video id, or a path whose name matches one")
-    p.add_argument("--project", default=None, help=PROJECT_HELP)
-    p.add_argument("-n", type=int, default=20, dest="n", help="frames to extract if none exist yet (default: 20)")
+    p.add_argument("-p", "--project", default=None, help=PROJECT_HELP)
+    p.add_argument("--count", "-n", type=int, default=20, dest="n", action=_CountAction,
+                   help="frames to extract if none exist yet (default: 20; -n is the old spelling)")
     p.add_argument("--mode", choices=("uniform", "kmeans"), default="uniform",
                    help="frame-selection mode when extracting (default: uniform)")
     p.set_defaults(func=cmd_annotate)
@@ -1737,7 +1843,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("propose", help="run a trained model on extracted frames and propose its markers "
                                        "(napari's Label with fdlc)")
     p.add_argument("video", nargs="?", help="registered video id, or a path whose name matches one")
-    p.add_argument("--project", default=None, help=PROJECT_HELP)
+    p.add_argument("-p", "--project", default=None, help=PROJECT_HELP)
     p.add_argument("--images-from", dest="images_from", metavar="FILE",
                    help="frame names, one per line, from FILE ('-': standard input), for many frames")
     p.add_argument("--serve", action="store_true",
@@ -1760,6 +1866,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("videos", help="list video ids with their registered videos, labels and frames")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
+    _project_option(p)
     p.add_argument("--register", metavar="PATH", nargs="+",
                    help="make these videos (files, folders, or globs; a quoted ** glob searches subfolders) the "
                         "processed videos of the originals their names match; the originals' own files are "
@@ -1771,7 +1878,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("apply", help="label one or more videos (files, folders, or globs)")
     p.add_argument("videos", nargs="+", help="video files, directories, or glob patterns")
     source = p.add_mutually_exclusive_group()
-    source.add_argument("--project", help="workspace project, used with --model-id (default: the project "
+    source.add_argument("-p", "--project", help="workspace project, used with --model-id (default: the project "
                                           "the current directory is in)")
     source.add_argument("--model", help="a model bundle directory (project-less drop-in)")
     p.add_argument("--model-id", dest="model_id", help="model id inside --project")
@@ -1802,7 +1909,7 @@ def build_parser() -> argparse.ArgumentParser:
         q.add_argument("parquet", nargs="+", help="pose parquet files: FreeDLC's long layout (frame, bodypart, "
                                                   "x, y[, individual, likelihood]) or Mufasa's wide one "
                                                   "(<marker>_x, <marker>_y[, <marker>_p])")
-        q.add_argument("--project", help="workspace project (default: the project the current directory is in)")
+        q.add_argument("-p", "--project", help="workspace project (default: the project the current directory is in)")
         q.add_argument("--video", help="the video the markers were made on (one file; default: matched by the "
                                        "file's name, as `videos --register` matches)")
         q.add_argument("--video-id", dest="video_id", help="the registered video id the markers belong to (one file)")
@@ -1817,16 +1924,17 @@ def build_parser() -> argparse.ArgumentParser:
         q.set_defaults(func=func)
         if name == "labels":
             pick = q.add_mutually_exclusive_group()
-            pick.add_argument("-n", type=int, default=20,
-                              help="frames to label, spread over those with markers (default: 20)")
+            pick.add_argument("--count", "-n", type=int, default=20, dest="n", action=_CountAction,
+                              help="frames to label, spread over those with markers (default: 20; -n is the "
+                                   "old spelling)")
             pick.add_argument("--frames", help="these frames: numbers and ranges, e.g. 120,450,900-910")
             pick.add_argument("--all", action="store_true", help="every frame with markers")
             pick.add_argument("--labeled-frames", action="store_true", dest="labeled_frames",
                               help="the frames already labeled: add the markers to them")
             q.add_argument("--min-likelihood", type=float, default=0.0, dest="min_likelihood",
                            help="place only markers at least this likely (default: 0, all)")
-            q.add_argument("--overwrite", action="store_true",
-                           help="replace markers already labeled (default: keep them)")
+            q.add_argument("--replace", "--overwrite", action="store_true", dest="overwrite",
+                           help="replace markers already labeled (default: keep them; --overwrite: the old spelling)")
             q.add_argument("--propose", action="store_true",
                            help="stage them as machine labels to accept in napari, not as labels")
             q.add_argument("--force", action="store_true",
@@ -1839,7 +1947,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("video", help="source video to annotate")
     p.add_argument("--parquet", help="pose parquet (default: <video-stem>.fdlc.parquet beside the video)")
     p.add_argument("--out", help="output video (default: <video-stem>.fdlc.mp4 beside the video)")
-    p.add_argument("--project", help="project for bodyparts/skeleton (use with --model-id)")
+    p.add_argument("-p", "--project", help="project for bodyparts/skeleton (use with --model-id)")
     p.add_argument("--model", help="model bundle for bodyparts/skeleton")
     p.add_argument("--model-id", dest="model_id", help="model id inside --project")
     p.add_argument("--pcutoff", type=float, default=0.6)
@@ -1871,6 +1979,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("train", help="train a model natively from annotations (requires torch)")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
+    _project_option(p)
     p.add_argument("--net", default=None, help="architecture (default: resnet_50, or that of --from-model)")
     p.add_argument("--epochs", type=int, default=None,
                    help=f"epochs (default: 200, or {FINE_TUNE_EPOCHS} with --from-model)")
@@ -1905,6 +2014,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("evaluate", help="evaluate a model against annotations")
     p.add_argument("project", nargs="?", default=None, help=PROJECT_HELP)
+    _project_option(p)
     p.add_argument("model_id")
     p.add_argument("--videos", nargs="*")
     p.add_argument("--pcutoff", type=float, default=0.6)
@@ -1916,7 +2026,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("compare", help="compare two models against the labels, or two apply runs with each other")
     p.add_argument("a", metavar="A", help="model id, or analyze run (id, prefix, latest, or its directory)")
     p.add_argument("b", metavar="B", help="the same kind as A")
-    p.add_argument("--project", default=None, help=PROJECT_HELP)
+    p.add_argument("-p", "--project", default=None, help=PROJECT_HELP)
     p.add_argument("--frames", choices=Layout.VIDEO_KINDS[::-1], default=None,
                    help="pixel space to report in (default: the frame set both were trained or run on, "
                         "else original)")
@@ -1938,7 +2048,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("display", help="the [display] table of project.toml; --dotsize sets the default "
                                        "marker size (napari-freedlc's Point size does)")
-    p.add_argument("--project", default=None, help=PROJECT_HELP)
+    p.add_argument("-p", "--project", default=None, help=PROJECT_HELP)
     p.add_argument("--dotsize", type=float, default=None, help="markers without a size of their own, in pixels")
     p.set_defaults(func=cmd_display)
 
@@ -1953,15 +2063,26 @@ def build_parser() -> argparse.ArgumentParser:
                    help="with install: say what would be written, change nothing")
     p.set_defaults(func=cmd_completion)
 
+    p = sub.add_parser("help", help="the commands, or one command's help (= fdlc --help, fdlc COMMAND --help)")
+    p.add_argument("topic", nargs="?", default="", help="a command")
+    p.set_defaults(func=cmd_help)
+
+    p = sub.add_parser("doctor", help="check the installation: Python, the packages, PyTorch and the GPU, napari, "
+                                      "FFmpeg, tab completion, the project here")
+    p.add_argument("-p", "--project", default=None, help=PROJECT_HELP)
+    p.add_argument("--json", action="store_true", help="the checks as JSON")
+    p.set_defaults(func=cmd_doctor)
+
     p = sub.add_parser("version", help="FreeDLC's version and the annotation contract it keeps")
     p.add_argument("--json", action="store_true", help="as JSON: freedlc, contract, features, python")
     p.set_defaults(func=cmd_version)
 
-    p = sub.add_parser("purge", help="remove what the project no longer needs (lists it first; --yes removes)")
+    p = sub.add_parser("clean", aliases=["purge"],
+                       help="remove what the project no longer needs (lists it first; --yes removes)")
     p.add_argument("videos", nargs="*", metavar="video",
                    help="registered video ids, or paths whose names match one (default: every video "
                         "with labels, and every analyze run's labeled videos)")
-    p.add_argument("--project", default=None, help=PROJECT_HELP)
+    p.add_argument("-p", "--project", default=None, help=PROJECT_HELP)
     p.add_argument("--unlabeled-frames", action="store_true", dest="unlabeled_frames",
                    help="extracted frames with no marker placed, in both frame sets, with any markers a "
                         "model proposed for them")
@@ -1972,7 +2093,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--run", action="append", dest="runs", metavar="RUN",
                    help="with --labeled-videos: only this analyze run's (id, prefix, latest, or its "
                         "directory); may be given more than once")
-    p.add_argument("--yes", action="store_true", help="remove them; without it, only list what would go")
+    p.add_argument("-y", "--yes", action="store_true", help="remove them; without it, only list what would go")
+    p.add_argument("-n", "--dry-run", action="store_true", dest="dry_run",
+                   help="list what would go and remove nothing (also with --yes)")
     p.add_argument("--force", action="store_true",
                    help="remove frames even while napari has their video open")
     p.set_defaults(func=cmd_purge)
@@ -1983,6 +2106,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "project_opt", None):           # -p/--project beside an optional project word
+        if getattr(args, "project", None) and args.project != args.project_opt:
+            print(f"two projects: {args.project} and --project {args.project_opt}")
+            return 2
+        args.project = args.project_opt
     if not getattr(args, "func", None):
         parser.print_help()
         return 2

@@ -26,13 +26,13 @@ Installation is described in the [README](../README.md#install).
 | `list skeletons [name]` | the bundled skeleton configs, or one in detail |
 | `export-skeleton <project>` | write the project's markers and skeleton as a reusable config |
 | `migrate <legacy> <dest>` | convert a legacy DeepLabCut project (config.yaml tree) |
-| `info <project>` | the task and markers, and how many videos, annotated videos, models and runs |
+| `info <project>` | the task and markers, and how many videos, annotated videos, models and runs (`--json`) |
 | `add-video <project> <videos...>` | register original (or, with `--processed`, downscaled) videos |
 | `videos <project>` | what is registered, labeled and extracted per video; `--register PATH...` pairs processed videos with their originals |
 | `extract [<video>] --project P` | frames to annotate; `--from-run` adds frames chosen from a model's results |
 | `annotate <video> --project P` | napari on the full-resolution frames |
 | `propose <video> --image NAME --project P` | the latest model's markers for that frame, to check in napari (napari's **Label frame with fdlc**) |
-| `purge --unlabeled-frames` / `--labeled-videos` | remove extracted frames with no marker placed, or the labeled videos of analyze runs |
+| `clean --unlabeled-frames` / `--labeled-videos` | remove extracted frames with no marker placed, or the labeled videos of analyze runs (`purge` is the same command; `-n` lists only, `-y` removes) |
 | `train <project>` | train a model on the labeled frames |
 | `models <project>` | the trained model bundles; `--import` copies one in from another project |
 | `evaluate <project> <model_id>` | pixel error against the annotations |
@@ -48,8 +48,24 @@ Installation is described in the [README](../README.md#install).
 | `upgrade [<project>]` | convert a project made before to the current layout (see "Upgrading a project") |
 | `export <bundle>` | write the pose model as ONNX (see [onnx_export.md](onnx_export.md)) |
 | `completion install` | tab completion for zsh or bash, set up for your shell (see "Tab completion") |
+| `help [command]` | the commands, or one command's help |
+| `doctor [--json]` | check the installation: Python, the packages, PyTorch and the GPU, napari, FFmpeg, tab completion, the project here |
 
 Every command has `--help`.
+
+The words, options and exit codes are the ones fdlc shares with fiber-kit's `fk`, neurosuite-3's `ndm`
+and mufasa ([cli-lexicon](https://github.com/Gravios/cli-lexicon); `cli-lexicon.toml` at the top of this
+repository):
+
+* `-p` is `--project` everywhere; where a command also takes the project as a word (`info`, `train`,
+  `evaluate`, …) either works.
+* `--count N` is the number of frames (`extract`, `annotate`, `import labels`). `-n N` still is, with a
+  warning: `-n` is the dry run in every other command and will become it here too.
+* `--force` replaces what exists (`extract`, `preprocess`; `--overwrite` still works); `import labels`
+  replaces markers with `--replace` (or `--overwrite`).
+* `-n/--dry-run` lists and changes nothing (`clean`, `upgrade`, `preprocess`; `import` takes
+  `--dry-run`), `-y/--yes` does it.
+* `--json` on `info`, `list`, `version`, `doctor`.
 
 ### Tab completion
 
@@ -105,7 +121,7 @@ cd ws
 fdlc videos
 fdlc train --device cuda:0
 fdlc evaluate <model_id> --pck 20
-fdlc extract --from-run latest -n 10
+fdlc extract --from-run latest --count 10
 ```
 
 To name it instead, most commands take it as the first positional argument
@@ -406,8 +422,8 @@ on the wrong moment; re-encode it without dropping or duplicating frames
 ## Extract frames
 
 ```bash
-fdlc extract session1 --project ws -n 20
-fdlc extract --all --project ws -n 20 --mode kmeans -j 4
+fdlc extract session1 --project ws --count 20
+fdlc extract --all --project ws --count 20 --mode kmeans -j 4
 ```
 
 (`extract-frames`, the command's earlier name, still works.)
@@ -445,7 +461,7 @@ fdlc annotate session1 --project ws
 
 This opens the napari annotator (the `napari-freedlc` plugin, 0.4 or newer) on the
 video's folder, `sources/annotations/<video_id>/`, extracting frames first if there
-are none yet (`-n`, `--mode` as for `extract`). napari shows the original frames
+are none yet (`--count`, `--mode` as for `extract`). napari shows the original frames
 and the labels, and saving the keypoints layer (File > Save Selected Layer(s),
 Ctrl+S) writes straight into the workspace -- there is one copy of the labels, and
 nothing is read back when the window closes:
@@ -918,12 +934,12 @@ when it is given to one.
 
 ```bash
 fdlc apply --project ws --model-id <model_id> reduced/*.mp4 --labeled-video
-fdlc extract --from-run latest --project ws -n 10
+fdlc extract --from-run latest --project ws --count 10
 fdlc annotate session1 --project ws
 fdlc train ws
 ```
 
-`--from-run` reads the poses of an analyze run and adds up to `-n` frames to each
+`--from-run` reads the poses of an analyze run and adds up to `--count` frames to each
 video's frame set, with the model's marker positions proposed for them:
 
 - **unsure** frames, in which few or none of the markers would be drawn in the
@@ -933,8 +949,8 @@ video's frame set, with the model's marker positions proposed for them:
   likelihood -- where the model looks right. Checking those shows whether its
   confident predictions really are accurate.
 
-`--best K` sets how many of the `-n` are confident (default: half, rounded down,
-so `-n 10` gives 5 of each and `-n 5` gives 2 confident, 3 unsure); `--best 0`
+`--best K` sets how many of the `--count` are confident (default: half, rounded down,
+so `--count 10` gives 5 of each and `--count 5` gives 2 confident, 3 unsure); `--best 0`
 adds unsure frames only. The run is named by its id, a unique start of it,
 `latest`, or its directory. Give a video to limit it to that one.
 
@@ -1029,7 +1045,7 @@ running, so the model is loaded once, not on every click (see
 
 ```bash
 fdlc import run   session1.smoothed.parquet --kind processed            # a whole pose, as an analyze run
-fdlc import labels session1.paws.parquet --kind processed -n 20          # markers at 20 frames, as labels
+fdlc import labels session1.paws.parquet --kind processed --count 20          # markers at 20 frames, as labels
 fdlc import labels session1.paws.parquet --kind processed --labeled-frames   # added to the frames you have
 fdlc import labels other.parquet --rename nose=head_nose --drop-unknown --propose
 ```
@@ -1080,7 +1096,7 @@ fdlc compare <apply run> latest --project ws
 The markers at the frames chosen are added to the video's labels, ready to check in
 `annotate`:
 
-- `-n N` (default 20): N frames spread evenly over those with markers;
+- `--count N` (default 20): N frames spread evenly over those with markers;
 - `--frames 120,450,900-910`: these;
 - `--all`: every frame with markers;
 - `--labeled-frames`: the frames already labeled -- adding new markers (paws, say)
@@ -1360,7 +1376,7 @@ floor, so the frames say nothing about a paw in the air:
 # 2. the paws at frames already labeled, then at new frames spread over the plate sessions
 fdlc import labels plates/*.paws.fdlc.parquet --project ws --labeled-frames --dry-run
 fdlc import labels plates/*.paws.fdlc.parquet --project ws --labeled-frames
-fdlc import labels plates/*.paws.fdlc.parquet --project ws -n 40
+fdlc import labels plates/*.paws.fdlc.parquet --project ws --count 40
 # 3. check them, and label paws in the air where you can (napari: Shift+L proposes the rest)
 fdlc annotate <video_id> --project ws
 # 4. a new model; paws not labeled in a frame are left out of the loss, not taught as absent
