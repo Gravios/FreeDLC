@@ -65,7 +65,7 @@ def test_both_scripts_name_every_command_and_alias():
         if action.__class__.__name__ == "_SubParsersAction":
             names = list(action.choices)
     assert "annotate" in names and "extract-frames" in names and "completion" in names
-    for shell in ("zsh", "bash"):
+    for shell in ("zsh", "bash", "powershell"):
         script = completion_script(parser, shell)
         for name in names:
             assert name in script, (shell, name)
@@ -197,13 +197,57 @@ def test_install_dry_run_changes_nothing_and_unknown_shells_are_refused():
         home = Path(tmp)
         lines = _install(home, "zsh", dry_run=True)
         assert any(line.startswith("would write") for line in lines) and not any(home.iterdir())
-        for environ, platform in (({"SHELL": "/usr/bin/fish"}, "linux"), ({"SHELL": "/bin/zsh"}, "win32")):
-            try:
-                _install(home, None, environ=environ, platform=platform)
-            except ValueError:
-                pass
-            else:
-                raise AssertionError((environ, platform))
+        try:
+            _install(home, None, environ={"SHELL": "/usr/bin/fish"}, platform="linux")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("fish was accepted")
+
+
+def test_install_on_windows_sets_up_powershell():
+    from deeplabcut.workspace.completion import install
+
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        profile = home / "Documents" / "PowerShell" / "profile.ps1"
+        env = {"LOCALAPPDATA": str(home / "AppData" / "Local"), "PATH": ""}
+        install(cli.build_parser(), None, home=home, environ=env, platform="win32")
+        script = home / "AppData" / "Local" / "cli-lexicon" / "completions" / "fdlc.ps1"
+        assert script.read_text().startswith("# powershell completion for FreeDLC")
+        assert f". '{script}'" in profile.read_text()
+
+
+def test_powershell_lookup_completes_commands_videos_models():
+    """PowerShell's script runs cli-lexicon's lookup in Python, with values() for the project's names."""
+    from cli_lexicon import completion as lc
+
+    from deeplabcut.workspace.completion import spec
+
+    script = _script("powershell")
+    assert "Register-ArgumentCompleter -Native -CommandName @('fdlc', 'fdlc.exe')" in script
+    data = lc.tree(spec(cli.build_parser()))
+    assert data["values"] == "deeplabcut.workspace.completion:values"
+
+    def offer(cwd, *words):
+        with contextlib.chdir(cwd):
+            return sorted(x[0] for x in lc.complete(data, list(words), len(words) - 1))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _project(Path(tmp) / "proj")
+        inside = root / "sources"
+        assert offer(inside, "fdlc", "ann") == ["annotate"]
+        assert offer(inside, "fdlc.exe", "annotate", "") == ["clip-01", "clip-02", "extra"]
+        assert offer(inside, "fdlc", "annotate", "--mode", "") == ["kmeans", "uniform"]
+        assert "m-2026" in offer(root, "fdlc", "evaluate", "")
+        assert "latest" in offer(inside, "fdlc", "compare", "")
+        assert offer(Path(tmp), "fdlc", "annotate", "") == []  # no project here (the control)
+        assert offer(Path(tmp), "fdlc", "annotate", "-p", str(root), "") == ["clip-01", "clip-02", "extra"]
+
+
+def test_bash_script_runs_on_macos_bash_3_2():
+    from cli_lexicon import completion as lc
+
+    assert lc.bash32_problems(_script("bash")) == []
 
 
 def _run_smoke() -> int:

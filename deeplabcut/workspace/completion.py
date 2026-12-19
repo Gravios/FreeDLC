@@ -1,7 +1,7 @@
 #
 # FreeDLC workspace layer
 #
-"""Shell completion for ``fdlc``: ``fdlc completion zsh`` / ``fdlc completion bash`` print a script.
+"""Shell completion for ``fdlc``: ``fdlc completion zsh|bash|powershell`` print a script.
 
 The engine is cli-lexicon's (``cli_lexicon.completion``, shared with fiber-kit's ``fk``,
 neurosuite-3's ``ndm`` and mufasa): the script is generated from the command-line parser,
@@ -31,12 +31,19 @@ only when that shell would not find it otherwise:
   bash-completion 1 does not look there) a line sourcing the file is added to
   ``~/.bashrc`` (``~/.bash_profile`` on macOS).
 
+- PowerShell (Windows; pwsh on macOS and Linux): ``%LOCALAPPDATA%\\cli-lexicon\\completions\\fdlc.ps1``
+  and a line loading it in the PowerShell profile.  PowerShell has no shell code for the
+  project's names: its script runs the lookup in Python, with :func:`values` (light: it
+  imports nothing of FreeDLC beyond this module) for videos, models and runs.
+
 A startup file is copied to ``<file>.fdlc-backup`` before its first change. Installing
 again rewrites the script (after updating FreeDLC) and leaves the startup file alone.
 """
 from __future__ import annotations
 
 import argparse
+import os
+from pathlib import Path
 
 try:
     from cli_lexicon import completion as lc
@@ -102,13 +109,50 @@ def _version() -> str:
         return "unknown"
 
 
+def _root(words) -> Path | None:
+    """The project the line is about: -p/--project on it, else project.toml at or above here."""
+    given = ""
+    for i, w in enumerate(words):
+        if w in ("-p", "--project") and i + 1 < len(words) - 1:
+            given = words[i + 1]
+        elif w.startswith("--project="):
+            given = w.split("=", 1)[1]
+    if given:
+        root = Path(os.path.expanduser(given.strip("'\"")))
+        root = root.parent if root.is_file() else root
+        return root if (root / "project.toml").is_file() else None
+    here = Path.cwd()
+    for folder in (here, *here.parents):
+        if (folder / "project.toml").is_file():
+            return folder
+    return None
+
+
+def values(kind: str, cur: str, words, cword, variables=None) -> list[str]:
+    """The project's videos, models or runs (PowerShell's completion; bash and zsh use the shell helpers)."""
+    root = _root(list(words)[:cword + 1])
+    if root is None:
+        return []
+    if kind == VIDEOS:
+        names = {p.stem for p in (root / "sources" / "videos" / "original").glob("*.toml")}
+        names |= {p.parent.name for p in (root / "sources" / "videos" / "original").glob("*/video.toml")}
+        names |= {p.name for p in (root / "sources" / "annotations").glob("*") if p.is_dir()}
+        return sorted(names)
+    if kind == MODELS:
+        return sorted(p.parent.name for p in (root / "models").glob("*/model.toml"))
+    if kind == RUNS:
+        return ["latest"] + sorted(p.name for p in (root / "runs").glob("*") if p.is_dir())
+    return []
+
+
 def spec(parser: argparse.ArgumentParser) -> lc.Spec:
     return lc.Spec(tool="fdlc", display="FreeDLC", version=_version(), commands=[_command(parser)],
-                   bash_helpers=_BASH_HELPERS, zsh_helpers=_ZSH_HELPERS)
+                   bash_helpers=_BASH_HELPERS, zsh_helpers=_ZSH_HELPERS,
+                   values="deeplabcut.workspace.completion:values")
 
 
 def completion_script(parser: argparse.ArgumentParser, shell: str) -> str:
-    """The completion script for ``shell`` ("zsh" or "bash") of ``parser`` (fdlc's)."""
+    """The completion script for ``shell`` ("zsh", "bash" or "powershell") of ``parser`` (fdlc's)."""
     return lc.script(spec(parser), shell)
 
 
@@ -121,7 +165,7 @@ def install(parser: argparse.ArgumentParser, shell: str | None = None, *, home=N
     """Install the completion script for ``shell`` (default: the login shell); what was done, as lines
     (``cli_lexicon.completion.install``: ~/.zfunc/_fdlc with the fpath line before compinit, or
     bash-completion's per-user folder and a sourcing line only where it is needed)."""
-    shell = shell or lc.detect_shell(environ)
+    shell = shell or lc.detect_shell(environ, platform)
     text = completion_script(parser, shell) if shell in SHELLS else ""
     return lc.install("fdlc", text, ["fdlc"], shell, home=home, environ=environ, platform=platform,
                       dry_run=dry_run)

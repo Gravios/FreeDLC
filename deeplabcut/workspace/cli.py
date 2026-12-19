@@ -2052,13 +2052,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dotsize", type=float, default=None, help="markers without a size of their own, in pixels")
     p.set_defaults(func=cmd_display)
 
-    p = sub.add_parser("completion", help="tab completion for zsh or bash (commands, options, the project's "
-                                          "videos, models and runs): `install` sets it up")
-    p.add_argument("shell", choices=("install", "zsh", "bash"),
+    p = sub.add_parser("completion", help="tab completion for zsh, bash or PowerShell (commands, options, the "
+                                          "project's videos, models and runs): `install` sets it up")
+    p.add_argument("shell", choices=("install", "zsh", "bash", "powershell"),
                    help="install: set it up for your shell (makes the folders, adds a line to its startup file "
-                        "if needed); zsh / bash: print the script")
-    p.add_argument("--shell", dest="install_shell", choices=("zsh", "bash"), default=None,
-                   help="with install: the shell to set up (default: your login shell, from $SHELL)")
+                        "if needed); zsh / bash / powershell: print the script")
+    p.add_argument("--shell", dest="install_shell", choices=("zsh", "bash", "powershell"), default=None,
+                   help="with install: the shell to set up (default: your login shell, from $SHELL; "
+                        "PowerShell on Windows)")
     p.add_argument("--dry-run", action="store_true", dest="dry_run",
                    help="with install: say what would be written, change nothing")
     p.set_defaults(func=cmd_completion)

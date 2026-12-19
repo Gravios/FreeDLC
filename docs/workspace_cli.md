@@ -90,10 +90,12 @@ frames each has extracted and whether labels are saved; `--model-id`, `evaluate`
 `compare` list its models; `--run`, `--from-run` and `compare` its runs (and `latest`);
 `--project` takes directories. The project is found as the commands find it:
 `--project` on the line, else the folder holding `project.toml` at or above the
-current one. Completing runs no Python, so it is instant.
+current one. In bash and zsh completing runs no Python, so it is instant; in PowerShell
+it runs a short Python lookup (no FreeDLC command), about a tenth of a second.
 
-`install` sets up your login shell (`$SHELL`; `--shell zsh` or `--shell bash` to choose)
-on Linux and macOS, making the folders it needs, and adds a line to the shell's startup
+`install` sets up your login shell (`$SHELL`; PowerShell on Windows; `--shell zsh`,
+`--shell bash` or `--shell powershell` to choose) on Linux, macOS and Windows, making the
+folders it needs, and adds a line to the shell's startup
 file only when the shell would not find the script otherwise. A startup file is copied
 to `<file>.fdlc-backup` before its first change, and `--dry-run` shows what would be
 done without doing it.
@@ -102,7 +104,14 @@ done without doing it.
 |---|---|---|
 | zsh | `~/.zfunc/_fdlc` | `fpath=(~/.zfunc $fpath)` in `~/.zshrc` (`$ZDOTDIR/.zshrc` if set), before compinit or oh-my-zsh is loaded; with neither there, `compinit` too |
 | bash, Linux | `~/.local/share/bash-completion/completions/fdlc` (under `$XDG_DATA_HOME` if set) | nothing when bash-completion 2 is installed (it loads the file itself); else a line sourcing it in `~/.bashrc` |
-| bash, macOS | the same | a line sourcing it in `~/.bash_profile` |
+| bash, macOS | the same | a line sourcing it in `~/.bash_profile` (macOS's own bash 3.2 runs the script) |
+| PowerShell, Windows (5.1 and 7) | `%LOCALAPPDATA%\cli-lexicon\completions\fdlc.ps1` | a line loading it in the profile PowerShell names (`$PROFILE.CurrentUserAllHosts`, also when Documents is in OneDrive) |
+| pwsh, macOS and Linux | `~/.local/share/powershell/completions/fdlc.ps1` | the same |
+| Git Bash, Windows | as bash, Linux | as bash, Linux |
+
+PowerShell's script calls the Python that wrote it: install it from the environment
+FreeDLC runs in, and again after moving that environment. If PowerShell says running
+scripts is disabled, allow your own: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 The script is made from the commands of the FreeDLC that wrote it: after updating
 FreeDLC, run `fdlc completion install` again (it rewrites the script and leaves the
@@ -110,7 +119,8 @@ startup file as it is). If zsh still completes the old way, run
 `rm -f ~/.zcompdump*; exec zsh`. Installing FreeDLC cannot do this itself: pip runs no
 code of a package when it installs it.
 
-To place the script yourself, `fdlc completion zsh` and `fdlc completion bash` print it.
+To place the script yourself, `fdlc completion zsh`, `fdlc completion bash` and
+`fdlc completion powershell` print it.
 To remove it, delete the script and the lines marked `# fdlc tab completion`.
 
 **The project can be left out.** Run inside a project -- in its root or any folder
