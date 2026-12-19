@@ -711,12 +711,22 @@ def cmd_display(args) -> int:
 
 
 def cmd_completion(args) -> int:
-    """Print the shell completion script, or install it (see :mod:`.completion`)."""
-    from .completion import completion_script, install
+    """Print the shell completion script (see :mod:`.completion`); ``fdlc install completion`` installs it.
+    ``fdlc completion install`` is the old form of that: it still works, with a note, until the release after
+    next."""
+    from .completion import completion_script
 
     if args.shell != "install":
         sys.stdout.write(completion_script(build_parser(), args.shell))
         return 0
+    print("fdlc: `fdlc completion install` is now `fdlc install completion`", file=sys.stderr)
+    return cmd_install(args)
+
+
+def cmd_install(args) -> int:
+    """`fdlc install completion [--shell S] [--dry-run]`: tab completion where the shell finds it."""
+    from .completion import install
+
     try:
         lines = install(build_parser(), args.install_shell, dry_run=args.dry_run)
     except (ValueError, OSError) as err:
@@ -775,13 +785,13 @@ def cmd_doctor(args) -> int:
 
     found = [lc.targets("fdlc", sh) for sh in lc.SHELLS if lc.targets("fdlc", sh).is_file()]
     if not found:
-        r("warn", "tab completion", "not installed: fdlc completion install")
+        r("warn", "tab completion", "not installed: fdlc install completion")
     for path in found:
         st = lc.stamp(path)
         made = st[1] if st else None
         r("ok" if made == (code_version() or "unknown") else "warn", "tab completion",
           f"{path}" + ("" if made == (code_version() or "unknown") else
-                       f" was made by FreeDLC {made or 'before the lexicon'}: fdlc completion install"))
+                       f" was made by FreeDLC {made or 'before the lexicon'}: fdlc install completion"))
     try:
         project = _open_project(args.project)
         r("ok", "project", str(project.layout.project_toml))
@@ -2053,16 +2063,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_display)
 
     p = sub.add_parser("completion", help="tab completion for zsh, bash or PowerShell (commands, options, the "
-                                          "project's videos, models and runs): `install` sets it up")
-    p.add_argument("shell", choices=("install", "zsh", "bash", "powershell"),
-                   help="install: set it up for your shell (makes the folders, adds a line to its startup file "
-                        "if needed); zsh / bash / powershell: print the script")
+                                          "project's videos, models and runs): print the script "
+                                          "(`fdlc install completion` sets it up)")
+    p.add_argument("shell", choices=("zsh", "bash", "powershell", "install"),
+                   help="zsh / bash / powershell: print the script (install: the old form of "
+                        "`fdlc install completion`)")
     p.add_argument("--shell", dest="install_shell", choices=("zsh", "bash", "powershell"), default=None,
-                   help="with install: the shell to set up (default: your login shell, from $SHELL; "
-                        "PowerShell on Windows)")
-    p.add_argument("--dry-run", action="store_true", dest="dry_run",
-                   help="with install: say what would be written, change nothing")
+                   help=argparse.SUPPRESS)
+    p.add_argument("-n", "--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_completion)
+
+    p = sub.add_parser("install", help="install completion: tab completion for your shell (zsh, bash or "
+                                       "PowerShell), where it finds it")
+    p.add_argument("what", choices=("completion",), help="what to install")
+    p.add_argument("--shell", dest="install_shell", choices=("zsh", "bash", "powershell"), default=None,
+                   help="the shell to set up (default: your login shell, from $SHELL; PowerShell on Windows)")
+    p.add_argument("-n", "--dry-run", action="store_true", dest="dry_run",
+                   help="say what would be written, change nothing")
+    p.set_defaults(func=cmd_install)
 
     p = sub.add_parser("help", help="the commands, or one command's help (= fdlc --help, fdlc COMMAND --help)")
     p.add_argument("topic", nargs="?", default="", help="a command")

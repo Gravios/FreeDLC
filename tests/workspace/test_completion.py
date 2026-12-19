@@ -205,6 +205,22 @@ def test_install_dry_run_changes_nothing_and_unknown_shells_are_refused():
             raise AssertionError("fish was accepted")
 
 
+def test_install_completion_and_the_old_form():
+    import os
+    from unittest import mock
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"HOME": tmp, "XDG_DATA_HOME": str(Path(tmp) / "data"), "SHELL": "/bin/bash"}
+        for argv, note in ((["install", "completion", "--shell", "bash", "-n"], False),
+                           (["completion", "install", "--shell", "bash", "--dry-run"], True)):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                assert cli.main(argv) == 0, argv
+            assert out.getvalue().startswith("would write") and "data" in out.getvalue(), argv
+            assert ("is now `fdlc install completion`" in err.getvalue()) == note, (argv, err.getvalue())
+        assert not (Path(tmp) / "data").exists()  # -n wrote nothing
+
+
 def test_install_on_windows_sets_up_powershell():
     from deeplabcut.workspace.completion import install
 

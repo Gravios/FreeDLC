@@ -47,7 +47,7 @@ Installation is described in the [README](../README.md#install).
 | `version [--json]` | FreeDLC's version and the annotation contract it keeps with napari-freedlc ([workspace_contract.md](workspace_contract.md)) |
 | `upgrade [<project>]` | convert a project made before to the current layout (see "Upgrading a project") |
 | `export <bundle>` | write the pose model as ONNX (see [onnx_export.md](onnx_export.md)) |
-| `completion install` | tab completion for zsh or bash, set up for your shell (see "Tab completion") |
+| `install completion` | tab completion for zsh, bash or PowerShell, set up for your shell (see "Tab completion"; the old `completion install` still works, with a note) |
 | `help [command]` | the commands, or one command's help |
 | `doctor [--json]` | check the installation: Python, the packages, PyTorch and the GPU, napari, FFmpeg, tab completion, the project here |
 
@@ -72,7 +72,7 @@ repository):
 Set it up once, after installing FreeDLC:
 
 ```bash
-fdlc completion install
+fdlc install completion
 ```
 
 Then open a new shell. The tab key then completes commands and their options, option
@@ -114,7 +114,7 @@ FreeDLC runs in, and again after moving that environment. If PowerShell says run
 scripts is disabled, allow your own: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 The script is made from the commands of the FreeDLC that wrote it: after updating
-FreeDLC, run `fdlc completion install` again (it rewrites the script and leaves the
+FreeDLC, run `fdlc install completion` again (it rewrites the script and leaves the
 startup file as it is). If zsh still completes the old way, run
 `rm -f ~/.zcompdump*; exec zsh`. Installing FreeDLC cannot do this itself: pip runs no
 code of a package when it installs it.

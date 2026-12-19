@@ -69,7 +69,7 @@ git clone https://github.com/Gravios/napari-freedlc.git
 pip install -e "./FreeDLC[gui]"
 pip install -e ./napari-freedlc                # replaces the PyPI napari-deeplabcut
 fdlc --help
-fdlc completion install                        # tab completion for zsh or bash; open a new shell after
+fdlc install completion                        # tab completion for zsh, bash or PowerShell; open a new shell after
 ```
 
 napari-freedlc installs as the `napari-deeplabcut` package, version

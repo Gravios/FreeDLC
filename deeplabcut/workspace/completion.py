@@ -20,7 +20,7 @@ folders:
 - runs (``--run``, ``--from-run``, ``compare``): ``runs/<id>/``, and ``latest``;
 - directories for ``--project`` and project arguments, files elsewhere.
 
-``fdlc completion install`` (:func:`install`) puts the script where the user's shell
+``fdlc install completion`` (:func:`install`) puts the script where the user's shell
 looks for it, making the folders, and adds a marked line to the shell's startup file
 only when that shell would not find it otherwise:
 
