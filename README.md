@@ -64,7 +64,7 @@ matching fork of napari-deeplabcut.
 ```bash
 conda create -n fdlc python=3.12 && conda activate fdlc
 pip install torch torchvision                  # pick the build for your CUDA: https://pytorch.org
-git clone https://github.com/Gravios/FreeDLC.git
+git clone --recurse-submodules https://github.com/Gravios/FreeDLC.git
 git clone https://github.com/Gravios/napari-freedlc.git
 pip install -e "./FreeDLC[gui]"
 pip install -e ./napari-freedlc                # replaces the PyPI napari-deeplabcut
@@ -90,6 +90,35 @@ On Linux with X11, Qt 6.5+ also needs `sudo apt install libxcb-cursor0`.
 includes `[gui]` and may also move PySide6 back below 6.10. To re-install FreeDLC
 itself after pulling changes, leave the
 extras out: `pip install -e ./FreeDLC`.
+
+### cli-lexicon, a submodule
+
+[cli-lexicon](https://github.com/Gravios/cli-lexicon), the command-line vocabulary `fdlc` shares
+with fiber-kit, neurosuite-3, mufasa and ns3-sort-bench (its tab-completion engine and `fdlc
+doctor`'s report), is a git submodule in `external/cli-lexicon`; pip installs it at the same commit
+(`pyproject.toml` pins it, `tests/workspace/test_cli_lexicon.py` checks the two agree).
+`pip install -e "./FreeDLC[gui]"` needs no submodule. In a clone made without
+`--recurse-submodules`, or after a pull that moved it:
+
+```bash
+git submodule update --init external/cli-lexicon
+```
+
+To update it to cli-lexicon's newest `main`, in FreeDLC:
+
+```bash
+git submodule update --remote external/cli-lexicon   # cli-lexicon's newest commit
+cli-lexicon pin                                      # writes it into pyproject.toml
+uv lock                                              # uv.lock follows the pin
+pip install -e .
+git add external/cli-lexicon pyproject.toml uv.lock
+git commit -m "cli-lexicon <version>"
+```
+
+`cli-lexicon pin --check` says what is out of step and changes nothing (without cli-lexicon
+installed: `PYTHONPATH=external/cli-lexicon/src python -m cli_lexicon pin`). Offline,
+`pip install -e external/cli-lexicon` first. `git config submodule.recurse true` makes every pull and
+checkout update the submodule. cli-lexicon itself is changed in its own repository.
 
 ## The workspace pipeline
 

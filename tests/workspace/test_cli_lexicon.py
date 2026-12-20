@@ -9,7 +9,9 @@
   * --count is the frame count; -n still is, with a warning on stderr;
   * clean = purge; -n/--dry-run lists and removes nothing even with --yes; upgrade takes -n too;
   * -p/--project beside a command's project word; two different projects are refused;
-  * info --json, list skeletons --json and doctor --json give JSON; help TOPIC is TOPIC --help.
+  * info --json, list skeletons --json and doctor --json give JSON; help TOPIC is TOPIC --help;
+  * pyproject.toml pins cli-lexicon to the commit of the submodule external/cli-lexicon
+    (`cli-lexicon pin --check`); control: a stale pin fails it.
 
 Standalone: ``python tests/workspace/test_cli_lexicon.py`` -> ``cli_lexicon: N/N checks passed``.
 """
@@ -18,6 +20,10 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import tomllib
 from pathlib import Path
@@ -93,6 +99,41 @@ def test_project_option_and_json():
     assert code in (0, 1) and "checks" in json.loads(out)
     code, out, _ = _run(["help", "extract"])
     assert code == 0 and "--count" in out
+
+
+def _pin_check(repo: Path):
+    """`cli-lexicon pin --check` on a checkout: (returncode, output), or None when it cannot run here
+    (not a git checkout, or a cli-lexicon older than 0.7.0 and no submodule checked out)."""
+    if not (repo / ".git").exists() or not shutil.which("git"):
+        return None
+    env = dict(os.environ)
+    sub = ROOT / "external" / "cli-lexicon" / "src"
+    if sub.is_dir():
+        env["PYTHONPATH"] = f"{sub}{os.pathsep}{env.get('PYTHONPATH', '')}"
+    r = subprocess.run([sys.executable, "-m", "cli_lexicon", "pin", "--check", "--repo", str(repo)],
+                       capture_output=True, text=True, env=env, check=False)
+    if r.returncode == 2 or "No module named" in r.stderr:
+        return None
+    return r.returncode, r.stdout + r.stderr
+
+
+def test_cli_lexicon_pinned_to_the_submodule():
+    got = _pin_check(ROOT)
+    if got is None:      # not a git checkout, or no cli-lexicon >= 0.7.0: nothing to compare
+        print("SKIP the pin check (git submodule update --init external/cli-lexicon)")
+        return
+    assert got[0] == 0, got[1]
+    # control: a repository whose pin is not the submodule's commit fails
+    sha = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--stage", "--", "external/cli-lexicon"],
+                         capture_output=True, text=True, check=True).stdout.split()[1]
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        subprocess.run(["git", "-C", tmp, "update-index", "--add", "--cacheinfo",
+                        f"160000,{sha},external/cli-lexicon"], check=True)
+        (Path(tmp) / "pyproject.toml").write_text(
+            'dependencies = ["cli-lexicon @ git+https://github.com/Gravios/cli-lexicon.git@0000000"]\n')
+        stale = _pin_check(Path(tmp))
+    assert stale is not None and stale[0] == 1 and "pinned to 0000000" in stale[1]
 
 
 def _run_smoke() -> int:

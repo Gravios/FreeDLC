@@ -1,0 +1,4 @@
+[submodule "external/cli-lexicon"]
+	path = external/cli-lexicon
+	url = https://github.com/Gravios/cli-lexicon.git
+	branch = main

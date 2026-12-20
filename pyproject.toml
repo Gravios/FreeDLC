@@ -58,7 +58,7 @@ dependencies = [
   "tables>3.8",
   "timm",
   "tomli-w>=1.0",
-  "cli-lexicon @ git+https://github.com/Gravios/cli-lexicon.git",  # the shared CLI lexicon: completion engine, doctor report
+  "cli-lexicon @ git+https://github.com/Gravios/cli-lexicon.git@35e705307325661714ee5d9abe892eb302b1b34e",  # the shared CLI lexicon: completion engine, doctor report
   "torch>=2",
   "torchvision",
   "tqdm",
@@ -140,6 +140,7 @@ torch-backend = "auto"
 target-version = "py311"
 line-length = 120
 fix = true
+extend-exclude = [ "external" ]  # submodules (cli-lexicon): linted in their own repositories
 [tool.ruff.lint]
 select = [ "E", "F", "B", "I", "UP", "PIE" ]
 ignore = [ "E741", "B007", "UP042" ]
