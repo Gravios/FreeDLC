@@ -97,14 +97,24 @@ extras out: `pip install -e ./FreeDLC`.
 with fiber-kit, neurosuite-3, mufasa and ns3-sort-bench (its tab-completion engine and `fdlc
 doctor`'s report), is a git submodule in `external/cli-lexicon`; pip installs it at the same commit
 (`pyproject.toml` pins it, `tests/workspace/test_cli_lexicon.py` checks the two agree).
-`pip install -e "./FreeDLC[gui]"` needs no submodule. In a clone made without
-`--recurse-submodules`, or after a pull that moved it:
+`pip install -e "./FreeDLC[gui]"` needs no submodule.
+
+**A new clone:** the address is needed (`git clone --recurse-submodules` alone only prints git's usage):
 
 ```bash
-git submodule update --init external/cli-lexicon
+git clone --recurse-submodules https://github.com/Gravios/FreeDLC.git
 ```
 
-To update it to cli-lexicon's newest `main`, in FreeDLC:
+**A clone you already have** (made without `--recurse-submodules`, or from before the submodule), in
+its folder:
+
+```bash
+git pull
+git submodule update --init external/cli-lexicon
+git config submodule.recurse true    # once: later pulls and checkouts keep the submodule in step
+```
+
+**Update** it to cli-lexicon's newest `main`, in FreeDLC:
 
 ```bash
 git submodule update --remote external/cli-lexicon   # cli-lexicon's newest commit
@@ -117,8 +127,7 @@ git commit -m "cli-lexicon <version>"
 
 `cli-lexicon pin --check` says what is out of step and changes nothing (without cli-lexicon
 installed: `PYTHONPATH=external/cli-lexicon/src python -m cli_lexicon pin`). Offline,
-`pip install -e external/cli-lexicon` first. `git config submodule.recurse true` makes every pull and
-checkout update the submodule. cli-lexicon itself is changed in its own repository.
+`pip install -e external/cli-lexicon` first. cli-lexicon itself is changed in its own repository.
 
 ## The workspace pipeline
 
