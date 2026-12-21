@@ -1323,7 +1323,10 @@ fdlc export-skeleton ws --name MyRig     # this project's markers and edges as a
 ```
 
 A skeleton config names a rig's markers, its skeleton edges and its kinematic
-tree (segments), in the table layout mufasa's `project.toml` uses.
+tree (segments), in the table layout mufasa's `project.toml` uses. Bundled:
+`RodentH5B7T3` (5 head, 7 back and hip, 3 tail markers), `RodentH5B7T3G1` (and the
+`testes`) and `RodentH5B7T3G1P4` (and the paws, `paw_LF` … `paw_RH`, the names
+mufasa's gait model and its tactile_paws.py use).
 `--skeleton-config` takes the markers and edges from one; `export-skeleton`
 writes one from a project, to `.fdlc/skeletons/` by default.
 

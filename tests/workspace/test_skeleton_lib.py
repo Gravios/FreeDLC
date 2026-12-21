@@ -56,6 +56,25 @@ def test_rodent_name_decodes_to_its_marker_counts():
     assert sum(p.startswith("tail_") for p in parts) == 3                      # T3
 
 
+def test_rodent_extensions_extend_the_rig():
+    # RodentH5B7T3G1 adds the testes, RodentH5B7T3G1P4 the paws too: each keeps the rig it extends
+    base = _rodent()
+    g1 = sl.load_skeleton("RodentH5B7T3G1")
+    p4 = sl.load_skeleton("RodentH5B7T3G1P4")
+    for small, big in ((base, g1), (g1, p4)):
+        assert set(small["body_parts"]) < set(big["body_parts"])
+        edges = lambda c: {frozenset(e) for e in c["skeleton"]["edges"]}  # noqa: E731
+        assert edges(small) < edges(big)
+        assert big["pose"]["kinematics"]["root"] == "back"
+    assert [p for p in g1["body_parts"] if p not in base["body_parts"]] == ["testes"]               # G1
+    assert sorted(p for p in p4["body_parts"] if p.startswith("paw_")) == ["paw_LF", "paw_LH", "paw_RF", "paw_RH"]  # P4
+    for cfg in (g1, p4):
+        sl.validate_config(cfg)
+        attached = [m for s in cfg["pose"]["segments"] for m in s["markers"]]
+        assert sorted(attached) == sorted(cfg["body_parts"])
+        assert sorted(cfg["skeleton"]["nodes"]) == sorted(cfg["body_parts"])
+
+
 def test_load_unknown_skeleton():
     try:
         sl.load_skeleton("NoSuchRig")
